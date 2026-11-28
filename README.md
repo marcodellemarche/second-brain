@@ -1,4 +1,23 @@
-# second-brain
+<p align="center">
+  <img src="docs/sheet.svg" alt="second-brain, technical sheet" width="360">
+</p>
+
+<h1 align="center">second-brain</h1>
+
+<p align="center"><b>Built assuming a prompt injection will eventually win.</b></p>
+
+<p align="center"><sub>for myself · Python / Hermes · part of <a href="https://marcodellemarche.com">marcodellemarche.com</a></sub></p>
+
+## On the sheet
+
+1. The model sees the vault read-only
+2. brain_tools is the only writer and the only one with credentials
+3. Every write is a git commit, and can be undone
+4. After reading untrusted and private content, going out needs an approval
+5. No published ports, internet only through an allowlist
+6. Talks on Telegram or Slack, works on its own at night
+
+## About
 
 A self-hosted assistant that keeps your notes, calls, documents and commitments in a plain Markdown vault, answers you on Telegram or Slack, and works on its own at night. It runs on top of [Hermes Agent](https://github.com/NousResearch/hermes-agent) (pinned at `v0.22.2`) with any OpenAI-compatible model endpoint.
 
