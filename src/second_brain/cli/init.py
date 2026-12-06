@@ -239,14 +239,13 @@ def feature_skills_off(answers: Answers) -> frozenset[str]:
 def _copy_skills(instance: Path, result: InitResult, skipped: frozenset[str] = frozenset()) -> None:
     """Copy the product skills into the instance, overwriting whatever is there.
 
-    They are product code, not user data, so a rerun refreshes them: compose mounts the folder
-    read-only into Hermes, which is what keeps a skill write approved from the chat away from them.
+    They are product code, not user data, so a rerun starts from an empty folder: a skill the
+    product dropped must not stay loaded. Compose mounts the folder read-only into Hermes, which
+    is what keeps a skill write approved from the chat away from them.
     """
     source = TEMPLATES.parent / SKILLS_DIR
-    for name in skipped:
-        stale = instance / SKILLS_DIR / name
-        if stale.exists():
-            shutil.rmtree(stale)
+    if (instance / SKILLS_DIR).exists():
+        shutil.rmtree(instance / SKILLS_DIR)
     copied = 0
     for path in sorted(source.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:

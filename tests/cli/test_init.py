@@ -1370,6 +1370,15 @@ def test_without_an_archive_the_product_documents_skill_is_dropped(
     assert not (instance / "skills" / "documents").exists()
 
 
+def test_a_rerun_drops_a_skill_the_product_no_longer_has(instance: Path, answers: Answers) -> None:
+    stale = instance / "skills" / "retired-skill"
+    stale.mkdir(parents=True)
+    (stale / "SKILL.md").write_text("---\nname: retired-skill\n---\n", encoding="utf-8")
+    init(answers, instance, force=True)
+    assert not stale.exists()
+    assert (instance / "skills" / "digest" / "SKILL.md").is_file()
+
+
 def test_with_an_archive_an_instance_documents_skill_is_refused(tmp_path: Path, answers_file: Path) -> None:
     source = tmp_path / "own-skills"
     _skill(source, "documents")
