@@ -27,14 +27,7 @@ vault_watcher:
     - "*.tmp"
   brain_email: brain@example.invalid
   poll_seconds: 2
-call_router:
-  route: ingest
-  watch_dir: calls
-  rules:
-    team_domains:
-      - example.invalid
-    team_min_participants: 3
-  poll_seconds: 15
+  calls_dir: inbox/calls
 scheduler:
   schedule:
     timezone: Europe/Rome
@@ -83,9 +76,7 @@ def test_full_config_loads(tmp_path: Path) -> None:
     assert config.vault_watcher is not None
     assert config.vault_watcher.quiet_seconds == 30
     assert config.vault_watcher.ignore == ["*.tmp"]
-    assert config.call_router is not None
-    assert config.call_router.watch_dir == "calls"
-    assert config.call_router.rules.team_domains == ["example.invalid"]
+    assert config.vault_watcher.calls_dir == "inbox/calls"
     assert config.scheduler is not None
     assert config.scheduler.schedule.entries[0].route == "digest"
 
@@ -101,13 +92,20 @@ def test_defaults_of_a_section(tmp_path: Path) -> None:
     assert section.ignore is None
     assert section.brain_email == "brain@localhost"
     assert section.poll_seconds == 5
+    assert section.calls_dir is None
 
 
-@pytest.mark.parametrize("section", ["vault_watcher", "call_router", "scheduler"])
+@pytest.mark.parametrize("section", ["vault_watcher", "scheduler"])
 def test_each_section_is_optional(tmp_path: Path, section: str) -> None:
     config = SidecarsConfig.from_yaml(minimal_config(tmp_path))
 
     assert getattr(config, section) is None
+
+
+def test_a_call_router_section_is_refused(tmp_path: Path) -> None:
+    path = minimal_config(tmp_path, "call_router:\n  watch_dir: calls\n")
+    with pytest.raises(SidecarsConfigError, match="call_router"):
+        SidecarsConfig.from_yaml(path)
 
 
 def test_a_job_runner_section_is_refused(tmp_path: Path) -> None:
@@ -125,13 +123,6 @@ def test_no_sections_at_all_is_valid(tmp_path: Path) -> None:
 
 def test_watcher_route_without_secret_is_refused(tmp_path: Path) -> None:
     path = minimal_config(tmp_path, "vault_watcher:\n  route: missing\n")
-    with pytest.raises(SidecarsConfigError, match="missing"):
-        SidecarsConfig.from_yaml(path)
-
-
-def test_router_route_without_secret_is_refused(tmp_path: Path) -> None:
-    (tmp_path / "calls").mkdir()
-    path = minimal_config(tmp_path, "call_router:\n  route: missing\n  watch_dir: calls\n")
     with pytest.raises(SidecarsConfigError, match="missing"):
         SidecarsConfig.from_yaml(path)
 
@@ -186,10 +177,10 @@ scheduler:
         SidecarsConfig.from_yaml(path)
 
 
-@pytest.mark.parametrize("watch_dir", ["../outside", "calls/../../outside", "/absolute/calls"])
-def test_watch_dir_must_stay_inside_the_vault(tmp_path: Path, watch_dir: str) -> None:
-    path = minimal_config(tmp_path, f"call_router:\n  watch_dir: {watch_dir}\n")
-    with pytest.raises(SidecarsConfigError, match="watch_dir"):
+@pytest.mark.parametrize("calls_dir", ["../outside", "calls/../../outside", "/absolute/calls", "' '"])
+def test_calls_dir_must_stay_inside_the_vault(tmp_path: Path, calls_dir: str) -> None:
+    path = minimal_config(tmp_path, f"vault_watcher:\n  calls_dir: {calls_dir}\n")
+    with pytest.raises(SidecarsConfigError, match="calls_dir"):
         SidecarsConfig.from_yaml(path)
 
 

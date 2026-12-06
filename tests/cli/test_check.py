@@ -598,7 +598,7 @@ def test_live_checks_fail_when_compose_cannot_be_read(instance: Path) -> None:
 
 
 def test_a_fresh_instance_passes_the_sidecar_checks(instance: Path) -> None:
-    for name in ("sidecars_config", "sidecar_routes", "team_domains", "scheduled_routes"):
+    for name in ("sidecars_config", "sidecar_routes", "scheduled_routes"):
         status, reason = _status(instance, name)
         assert status == PASS, (name, reason)
 
@@ -628,34 +628,6 @@ def test_a_route_whose_secret_file_is_missing_fails(instance: Path) -> None:
     assert status == FAIL
     assert "ingest points at" in reason
     assert "webhook_ingest" in reason
-
-
-def test_a_team_domain_fails(instance: Path) -> None:
-    _edit_yaml(
-        instance / "config/sidecars.yaml",
-        lambda data: data["call_router"]["rules"].update({"team_domains": ["example.com"]}),
-    )
-    status, reason = _status(instance, "team_domains")
-    assert status == FAIL
-    assert "team calls would be lost" in reason
-
-
-def test_a_team_brain_may_name_its_own_team_domains(tmp_path: Path) -> None:
-    """A team brain is where its team calls go, so the domains are how it tells them from a 1:1."""
-    data = yaml.safe_load(SAMPLE.read_text(encoding="utf-8"))
-    data["vault_dir"] = str(tmp_path / "vault")
-    data["media_dir"] = str(tmp_path / "media")
-    data["archive_dir"] = str(tmp_path / "archive")
-    data["shape"] = "team"
-    data["instance_name"] = "brain-team"
-    data["calls"] = {"team_domains": ["example.com"]}
-    path = tmp_path / "team.yaml"
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    directory = tmp_path / "team-instance"
-    init(Answers.from_yaml(path), directory)
-    status, reason = _status(directory, "team_domains")
-    assert status == PASS, reason
-    assert "example.com" in reason
 
 
 def test_a_scheduled_route_that_reaches_the_web_fails(instance: Path) -> None:
@@ -814,19 +786,3 @@ def test_a_service_outside_the_slice_fails(tmp_path: Path) -> None:
     status, reason = _status(directory, "compose.slice")
     assert status == FAIL
     assert "hermes" in reason
-
-
-def test_a_personal_brain_with_a_handoff_may_name_the_team_domains(tmp_path: Path) -> None:
-    data = yaml.safe_load(SAMPLE.read_text(encoding="utf-8"))
-    data["vault_dir"] = str(tmp_path / "vault")
-    data["media_dir"] = str(tmp_path / "media")
-    data["archive_dir"] = str(tmp_path / "archive")
-    data["calls"] = {"team_domains": ["example.com"], "team_markers": ["ds9"]}
-    data["handoff"] = {"host_dir": str(tmp_path / "handoff")}
-    path = tmp_path / "personal.yaml"
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    directory = tmp_path / "personal-instance"
-    init(Answers.from_yaml(path), directory)
-    status, reason = _status(directory, "team_domains")
-    assert status == PASS, reason
-    assert "team_handoff" in reason

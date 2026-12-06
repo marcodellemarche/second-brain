@@ -38,9 +38,6 @@ schedule:
   lint: "03:30"
   brief: ["07:00", "13:00"]
 
-calls:
-  # Vault-relative folder the call router watches. Left out it is <inbox>/calls.
-  # capture_dir: inbox/calls
-  # Stays empty until there is a team brain: it widens what counts as a team call.
-  team_domains: []
-  personal_markers: []
+# Vault-relative folder where call notes land. Left out it is <inbox>/calls.
+# calls:
+#   capture_dir: inbox/calls

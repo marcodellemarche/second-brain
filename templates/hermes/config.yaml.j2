@@ -253,7 +253,7 @@ platforms:
       # leaves a field the body lacks as a literal `{name}`, so the ingest route, shared by events
       # with different fields, takes the whole small body with `{__raw__}` instead.
       routes:
-        # Vault events: a note moved, a transcript landed, a call note to route. No web.
+        # Vault events: a note moved, a call note landed. No web.
         ingest:
           secret: "${WEBHOOK_SECRET_INGEST}"
           prompt: "{kind}: {path}\n\n{__raw__}"

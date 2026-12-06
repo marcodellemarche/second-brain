@@ -41,18 +41,14 @@ from second_brain.cli.secrets import (
 from second_brain.core.schema import VaultSchema, load_schema
 from second_brain.core.types import Zone
 from second_brain.guard.config import GuardConfig, ReviewerConfig
-from second_brain.sidecars.call_router import RouterConfig
 from second_brain.sidecars.config import (
-    CallRouterSection,
     SchedulerSection,
     SidecarsConfig,
     VaultWatcherSection,
 )
 from second_brain.sidecars.extension import SidecarContext, SidecarSpec, load_sidecars
 from second_brain.sidecars.scheduler import ScheduleConfig, ScheduleEntry
-from second_brain.sidecars.vault_watcher import DEFAULT_IGNORE
 from second_brain.tools.archive import ATTACHMENT_INBOX
-from second_brain.tools.calls import HANDOFF_PATH, HandoffConfig
 from second_brain.tools.config import (
     CalendarToolsConfig,
     Listen,
@@ -65,13 +61,11 @@ from second_brain.tools.memory_export import SOURCE_DIR as MEMORY_SOURCE_DIR
 from second_brain.tools.memory_export import MemoryExportConfig
 from second_brain.tools.registry import ExtensionError, Registry
 from second_brain.tools.remote import RemoteConfig
-from second_brain.tools.staging import StagingConfig
 from second_brain.tools.vault import VaultConfig
 
 VAULT_IN_CONTAINER = Path("/vault")
 DATA_IN_CONTAINER = Path("/data")
 SECRETS_IN_CONTAINER = Path("/run/secrets")
-STAGING_IN_CONTAINER = Path("/staging")
 TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 HERMES_WEBHOOK_BASE_URL = "http://hermes:8644/webhooks"
 MODEL_GATE_URL = "http://gate:8080/v1"
@@ -105,20 +99,6 @@ SEARXNG_UPSTREAM_HOSTS: tuple[str, ...] = (
 def vault_schema(language: str) -> VaultSchema:
     """The zone map of the vault template this instance is scaffolded from."""
     return load_schema(TEMPLATES / "vault" / language)
-
-
-def staging_config(answers: Answers) -> StagingConfig | None:
-    """Where candidates from another brain land, or None when this brain takes none."""
-    if answers.staging is None:
-        return None
-    return StagingConfig(dir=STAGING_IN_CONTAINER, poll_seconds=answers.staging.poll_seconds)
-
-
-def handoff_config(answers: Answers) -> HandoffConfig | None:
-    """Where team calls are handed over, or None when this brain hands nothing over."""
-    if answers.handoff is None:
-        return None
-    return HandoffConfig(dir=Path(HANDOFF_PATH), move_hint=answers.handoff.move_hint)
 
 
 def remote_config(answers: Answers) -> RemoteConfig | None:
@@ -187,8 +167,6 @@ def tools_config(answers: Answers) -> ToolsConfig:
         links=answers.link_config(),
         archive=answers.archive_config,
         notify=answers.notify_config(DATA_IN_CONTAINER),
-        staging=staging_config(answers),
-        handoff=handoff_config(answers),
         remote=remote_config(answers),
         memory_export=memory_export_config(answers),
         extensions=tools.extensions,
@@ -252,7 +230,6 @@ def guard_config(answers: Answers, registry: Registry) -> GuardConfig:
         policy=answers.policy,
         private_prefixes=(schema.folder("_brain"), schema.folder("documents")),
         untrusted_prefixes=(schema.folder("raw"),),
-        shape=answers.shape,
         media_dir=str(answers.media_dir),
         attachment_inbox=str(ATTACHMENT_INBOX) if answers.archive_config is not None else None,
         mcp_tools=exported,
@@ -279,7 +256,7 @@ def _profile_path(answers: Answers) -> str | None:
 
 
 def capture_dir(answers: Answers) -> str:
-    """The vault-relative folder the call router watches: the inbox calls folder unless set."""
+    """The vault-relative folder where call notes land: the inbox calls folder unless set."""
     if answers.calls.capture_dir is not None:
         return answers.calls.capture_dir
     return f"{vault_schema(answers.language).folder(Zone.INBOX)}/{Zone.CALLS.value}"
@@ -291,31 +268,18 @@ def scheduled_skill_route(skill: str) -> str:
 
 
 def sidecars_config(answers: Answers) -> SidecarsConfig:
-    """The sidecars config: what each sidecar watches, and the secret file of every route it posts to.
-
-    A call note lands in the capture folder and the call router is the only sidecar allowed to
-    report it, so the vault watcher ignores that folder: one call, one event.
-    """
+    """The sidecars config: what each sidecar watches, and the secret file of every route it posts to."""
     route_secrets: dict[str, Path] = {INGEST_ROUTE: SECRETS_IN_CONTAINER / WEBHOOK_INGEST}
     for route in SCHEDULE_ROUTES.values():
         route_secrets[route] = SECRETS_IN_CONTAINER / WEBHOOK_SCHEDULE
     for skill in answers.schedule.skills:
         route_secrets[scheduled_skill_route(skill)] = SECRETS_IN_CONTAINER / WEBHOOK_SCHEDULE
 
-    calls = answers.calls
     return SidecarsConfig(
         vault_dir=VAULT_IN_CONTAINER,
         webhook_base_url=HERMES_WEBHOOK_BASE_URL,
         route_secrets=route_secrets,
-        vault_watcher=VaultWatcherSection(ignore=[*DEFAULT_IGNORE, capture_dir(answers)]),
-        call_router=CallRouterSection(
-            watch_dir=capture_dir(answers),
-            rules=RouterConfig(
-                team_domains=calls.team_domains,
-                personal_markers=calls.personal_markers,
-                team_markers=calls.team_markers,
-            ),
-        ),
+        vault_watcher=VaultWatcherSection(calls_dir=capture_dir(answers)),
         scheduler=SchedulerSection(
             schedule=ScheduleConfig(
                 timezone=answers.timezone,
@@ -440,11 +404,6 @@ def brain_tools_extra_volumes(answers: Answers) -> list[str]:
     if archive is not None:
         volumes.append(f"{archive.root}:{archive.root}")
     volumes.extend(f"{mount.host}:{mount.container}:ro" for mount in answers.brain_tools_mounts)
-    if answers.staging is not None:
-        # Read-write: a file that was imported is moved to done/, a refused one to failed/.
-        volumes.append(f"{answers.staging.host_dir}:{STAGING_IN_CONTAINER}")
-    if answers.handoff is not None:
-        volumes.append(f"{answers.handoff.host_dir}:{HANDOFF_PATH}")
     return volumes
 
 
@@ -635,7 +594,6 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "is_slack": answers.slack is not None,
         # A team brain shares one vault with the whole team, so the prompt says how to use it.
         "is_team": answers.shape == "team",
-        "has_handoff": answers.handoff is not None,
         # The services the instance packages add, rendered from their specs.
         "instance_sidecars": sidecar_services(answers.instance_name, answers.media_dir, sidecars),
         # The memory the brain keeps for itself is on a volume of its own, mounted read-only into

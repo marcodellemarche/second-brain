@@ -30,8 +30,6 @@ A brain is one answers file and one instance directory. `sb init` reads the answ
 | `brain_image` | the product brain image | Image of the brain services, for an instance that builds its own with its tools installed on top. |
 | `vault_group_gid` | none | gid of the group that owns the vault when another service writes it too (a Nextcloud data folder). Every brain service joins the group and notes are written group-writable. |
 | `stack_limits` | none | `slice` (a systemd slice name), `memory_mb`, `cpus`: a ceiling for the whole stack. Every service gets `cgroup_parent: <slice>`, and `sb init` writes `systemd/<slice>` for the operator to install in `/etc/systemd/system`, so the kernel enforces the total. |
-| `handoff` | none | `host_dir`, an absolute host folder, and `move_hint`, the command the owner runs to move it to the team brain's `staging` folder. Adds the `team_handoff` tool (always asks): it writes a call note there and removes it from the vault, and the brain repeats `move_hint` after each hand-off. Mounted read-write at `/handoff`, only into brain-tools. |
-| `staging` | none | `host_dir`, an absolute host folder, and `poll_seconds` (`60`). Where the owner moves candidates from another brain: brain_tools imports each text note into the inbox as `type: capture` with `trust: untrusted`, refuses anything that looks like a secret, and moves the file to `done/` or `failed/`. Mounted read-write at `/staging`, only into brain-tools. |
 | `vault_remote` | none | `url`, an `https://` URL of a git repo, plus `branch` (`main`), `prefix` (`vault`), `pull` (`false`) and `poll_seconds` (`300`). brain_tools pushes the vault into `<prefix>/` of that branch every `poll_seconds`; with `pull: true` it also brings back what was merged there. It never pushes a file outside the prefix, so the code in the same repo is safe, and `secrets/vault_remote_token` should be scoped to that one repo. |
 | `memory_export` | none | `page`, a vault-relative markdown page, and `poll_seconds` (`3600`). brain_tools copies `MEMORY.md` and `USER.md` from the `memories` folder of the `hermes-home` volume into that page every `poll_seconds`, through a read-only subpath mount at `/hermes-memories`. The page is overwritten at every tick, so editing it changes nothing. It is `_meta/brain-memory.md` on a `team` brain and `_brain/hermes-memory.md` on a `personal` one, where the copy stays in the private zone. |
 | `schedule.digest` | `["08:00", "20:00"]` | Local times of the digest, one entry per time. |
@@ -39,10 +37,7 @@ A brain is one answers file and one instance directory. `sb init` reads the answ
 | `schedule.brief` | `["07:00", "13:00"]` | Local times of the brief before a call. |
 | `schedule.triage` | `["21:00"]` | Local times of the inbox triage. |
 | `schedule.skills` | `{}` | Skills this instance schedules by name, each with its local times, for example `{dailies: ["03:00"]}`. Each one gets a `scheduled-<skill>` route that loads only that skill and never delivers. The name cannot be `digest`, `lint`, `brief` or `triage`. |
-| `calls.capture_dir` | the inbox calls folder | Vault-relative folder the call router watches. |
-| `calls.team_domains` | `[]` | Email domains that make a call a team call. `sb check` refuses them in a `personal` brain without a `handoff` section, where there is nowhere to route them, and expects them in a `team` one, which is where those calls land. |
-| `calls.personal_markers` | `[]` | Strings in the event or the domain that keep a call personal. |
-| `calls.team_markers` | `[]` | Strings in the event title that make a call team work when everyone on it is in a team domain, a 1:1 included. Without one, a 1:1 with a colleague is a question for the owner. |
+| `calls.capture_dir` | the inbox calls folder | Vault-relative folder where call notes land. Every note created or changed there is sent to the ingest route as `call_arrived`. |
 | `egress_lan` | `[]` | `host` and `address` of an allowlisted host that resolves to the local network (a self-hosted service behind a LAN DNS). The proxy denies every private address, so such a host is refused; each entry lets that one name through at that one address, and only the two together. The host must already be declared by an enabled tool or sidecar. The address is a single private or carrier-grade NAT (`100.64.0.0/10`) address, never loopback, link-local or multicast. Keep it outside the brain's own Docker networks. |
 | `policy` | empty | Copied into the guard config as it is: per-tool `autonomy` overrides and the run budget. It can only tighten what a tool declares, and a tool name the registry does not have is refused. |
 
@@ -104,13 +99,8 @@ schedule:
   # skills: {dailies: ["03:00"]}
 
 calls:
-  # Vault-relative folder the call router watches. Left out it is <inbox>/calls.
+  # Vault-relative folder where call notes land. Left out it is <inbox>/calls.
   # capture_dir: inbox/calls
-  # Stays empty until there is a team brain: it widens what counts as a team call.
-  team_domains: []
-  personal_markers: []
-  # Words in the event title that make a call among colleagues team work.
-  team_markers: []
 ```
 
 ## What sb init writes
@@ -144,7 +134,7 @@ Which container reads what:
 | `config/brain-guard.yaml` | Hermes, as the brain_guard plugin | Path in `BRAIN_GUARD_CONFIG`. |
 | `secrets/hermes.env` | Hermes | Mounted at `/etc/hermes/.env`, the managed env scope. |
 | `config/brain-tools.yaml` | brain_tools | Path in `BRAIN_TOOLS_CONFIG`. |
-| `config/sidecars.yaml` | sidecars (vault watcher, call router, scheduler) | Path in `SIDECARS_CONFIG`. |
+| `config/sidecars.yaml` | sidecars (vault watcher, scheduler) | Path in `SIDECARS_CONFIG`. |
 | `config/squid.conf` | the egress proxy | The allowlist of hosts anything in the internal network may reach. |
 | `config/searxng/settings.yml` | SearXNG | The search instance Hermes' `web_search` queries. |
 | `secrets/model_api_key` | model gate | The only container that holds the real key. |
@@ -179,8 +169,6 @@ No file in `secrets/` is written twice, not by a second `sb init` and not with `
 - `links`: `base_url`, `vault_folder`, `archive_folder`.
 - `archive`: `root`, `inbox_media_dir`, `attachment_inbox`, `discard_dir`, `allowed_extensions`. Chat attachments stay in Hermes' own cache, which brain_tools cannot read: before `archive_store` runs, brain_guard copies the named file into the `attachments` volume (`/attachments`, read-only in brain-tools) and drops copies older than a week. The volume exists only when `archive_dir` is set.
 - `notify`: `store_path`, `initiative_path`, `default_daily`, `timezone`.
-- `staging`: `dir` and `poll_seconds`, rendered only when the answers have a `staging` section.
-- `handoff`: `dir` (`/handoff`) and `move_hint`, rendered only when the answers have a `handoff` section.
 - `remote`: `url`, `branch`, `prefix`, `pull`, `token_file`, `workdir`, `state_file` and `poll_seconds`, rendered only when the answers have a `vault_remote` section. The clone lives under `/data`, so it survives a restart.
 
 A field whose name is one of `token`, `access_token`, `refresh_token`, `client_secret`, `secret`, `password`, `api_key` is refused anywhere in the file. The way to give a tool a secret is a `*_file` field pointing at the file under `/run/secrets`.
@@ -221,8 +209,7 @@ Instance policy can only tighten the autonomy a tool declares. A tool that defau
 - `vault_dir`: the vault inside the container.
 - `webhook_base_url`: where Hermes receives webhooks.
 - `route_secrets`: a route name to the file holding its HMAC secret. A route a section uses but this map does not name stops the process at startup, because Hermes would refuse every event it sends. As with the tools config, a secret value in the file is refused.
-- `vault_watcher`: `route` (`ingest`), `quiet_seconds` (`20`), `ignore`, `brain_email`, `poll_seconds` (`5`). The ignore list already carries the call capture folder, so a call note produces one event from the call router and not two.
-- `call_router`: `route` (`ingest`), `watch_dir` (vault-relative), `rules`, `poll_seconds` (`10`) and `settle_seconds` (`30`), how long a note has to stay unchanged before it is sent. The rules are `team_domains`, `team_min_participants` (`3`), `personal_markers` and `team_markers`. They read `participant_emails` and `organizer_email` when the recorder wrote them, `participants` and `organizer` otherwise. The vault watcher never reports the router's `watch_dir`.
+- `vault_watcher`: `route` (`ingest`), `quiet_seconds` (`20`), `ignore`, `brain_email`, `poll_seconds` (`5`), `calls_dir` (vault-relative, none by default). A note created or changed under `calls_dir` is sent as `call_arrived` instead of `note_created` or `note_changed`, and a note already there at startup is sent on the first poll, because the ingest removes it once it is in the vault.
 - `scheduler`: `schedule`, `state_file`, `poll_seconds` (`30`).
 
 Every section is optional, and a sidecar whose section is missing does not run. A file with no section at all is refused, because the process would have nothing to do.

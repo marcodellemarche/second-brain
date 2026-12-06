@@ -650,17 +650,66 @@ def test_run_forever_survives_a_failing_poll(
     assert "poll failed" in caplog.text
 
 
-def test_the_folder_the_call_router_owns_is_never_reported(
+# --- calls ---------------------------------------------------------------------------------------
+
+CALL = "inbox/calls/2026-10/call.md"
+
+
+def _calls_watcher(root: Path, send: FakeSend, clock: ManualClock) -> VaultWatcher:
+    return VaultWatcher(
+        root, quiet_seconds=QUIET, send=send, clock=clock, poll_seconds=5.0, calls_dir="inbox/calls/"
+    )
+
+
+def test_a_new_call_note_is_sent_as_a_call(root: Path, send: FakeSend, clock: ManualClock) -> None:
+    watcher = _calls_watcher(root, send, clock)
+    _write(root / CALL, "---\ndate: 2026-10-21\n---\n")
+    _write(root / "inbox/capture.md", "---\ntype: capture\n---\n")
+    assert watcher.poll_once() == []
+    clock.advance(QUIET)
+    assert sorted(watcher.poll_once(), key=lambda event: event["path"]) == [
+        {"kind": "call_arrived", "path": CALL},
+        {"kind": "note_created", "path": "inbox/capture.md"},
+    ]
+
+
+def test_a_call_waiting_at_startup_is_sent_on_the_first_poll(root: Path, send: FakeSend) -> None:
+    _write(root / CALL, "---\ndate: 2026-10-21\n---\n")
+    _write(root / "topics/old.md", "---\ntype: topic\n---\n")
+    clock = ManualClock(time.time() + QUIET)
+    watcher = _calls_watcher(root, send, clock)
+    assert watcher.poll_once() == [{"kind": "call_arrived", "path": CALL}]
+
+
+def test_a_call_rewritten_by_the_recorder_is_sent_again(
     root: Path, send: FakeSend, clock: ManualClock
 ) -> None:
-    watcher = VaultWatcher(
-        root, quiet_seconds=QUIET, send=send, clock=clock, poll_seconds=5.0, skip_dirs=["inbox/calls/"]
-    )
-    _write(root / "inbox/calls/2026-10/call.md", "---\ndate: 2026-10-21\n---\n")
-    _write(root / "inbox/capture.md", "---\ntype: capture\n---\n")
+    watcher = _calls_watcher(root, send, clock)
+    _write(root / CALL, "first\n")
     watcher.poll_once()
     clock.advance(QUIET)
-    assert watcher.poll_once() == [{"kind": "note_created", "path": "inbox/capture.md"}]
-    (root / "inbox/calls/2026-10/call.md").unlink()
+    watcher.poll_once()
+    _write(root / CALL, "first, now with a summary\n")
+    watcher.poll_once()
+    clock.advance(QUIET)
+    assert watcher.poll_once() == [{"kind": "call_arrived", "path": CALL}]
+    assert send.kinds == ["call_arrived", "call_arrived"]
+
+
+def test_a_file_in_the_calls_folder_that_is_not_a_note_is_not_a_call(
+    root: Path, send: FakeSend, clock: ManualClock
+) -> None:
+    watcher = _calls_watcher(root, send, clock)
+    _write(root / "inbox/calls/2026-10/audio.m4a", "not a note")
+    watcher.poll_once()
     clock.advance(QUIET)
     assert watcher.poll_once() == []
+
+
+def test_without_a_calls_folder_a_call_note_is_a_plain_note(
+    root: Path, watcher: VaultWatcher, clock: ManualClock
+) -> None:
+    _write(root / CALL, "x\n")
+    watcher.poll_once()
+    clock.advance(QUIET)
+    assert watcher.poll_once() == [{"kind": "note_created", "path": CALL}]

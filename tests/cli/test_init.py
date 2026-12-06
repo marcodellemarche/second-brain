@@ -440,14 +440,13 @@ def test_the_sidecars_config_is_rendered_and_loads(instance: Path) -> None:
     assert sidecars.vault_dir == Path("/vault")
     assert sidecars.webhook_base_url == "http://hermes:8644/webhooks"
     assert sidecars.vault_watcher is not None
-    assert sidecars.call_router is not None
     assert sidecars.scheduler is not None
 
 
 def test_every_route_the_sidecars_use_has_a_secret_file(instance: Path) -> None:
     sidecars = _sidecars(instance)
     used = {entry.route for entry in sidecars.scheduler.schedule.entries}
-    used |= {sidecars.vault_watcher.route, sidecars.call_router.route}
+    used.add(sidecars.vault_watcher.route)
     assert used <= set(sidecars.route_secrets)
     for route, path in sidecars.route_secrets.items():
         assert path.parent == Path("/run/secrets"), route
@@ -464,14 +463,23 @@ def test_the_scheduler_has_the_default_times(instance: Path) -> None:
     assert _sidecars(instance).scheduler.state_file == Path("/data/scheduler.json")
 
 
-def test_the_vault_watcher_ignores_the_capture_folder(instance: Path) -> None:
-    sidecars = _sidecars(instance)
-    assert sidecars.call_router.watch_dir == "inbox/calls"
-    assert "inbox/calls" in sidecars.vault_watcher.ignore
+def test_the_vault_watcher_sends_the_capture_folder_as_calls(instance: Path) -> None:
+    assert _sidecars(instance).vault_watcher.calls_dir == "inbox/calls"
 
 
-def test_the_team_domains_are_empty_by_default(instance: Path) -> None:
-    assert _sidecars(instance).call_router.rules.team_domains == []
+def test_a_capture_folder_in_the_answers_reaches_the_vault_watcher(
+    tmp_path: Path, answers_file: Path
+) -> None:
+    answers = _answers_with(tmp_path, answers_file, calls={"capture_dir": "inbox/recorder"})
+    instance = tmp_path / "instance"
+    init(answers, instance)
+    assert _sidecars(instance).vault_watcher.calls_dir == "inbox/recorder"
+
+
+@pytest.mark.parametrize("section", ["staging", "handoff"])
+def test_the_hand_off_sections_are_gone(tmp_path: Path, answers_file: Path, section: str) -> None:
+    with pytest.raises(AnswersError, match=section):
+        _answers_with(tmp_path, answers_file, **{section: {"host_dir": "/srv/brain/x"}})
 
 
 def test_the_schedule_secret_is_generated_and_exported(instance: Path) -> None:
@@ -1015,30 +1023,10 @@ def test_an_instance_mount_lands_on_brain_tools_read_only(tmp_path: Path, answer
     assert "/srv/cinema:/srv/cinema:ro" in compose["services"]["brain-tools"]["volumes"]
 
 
-def test_a_staging_folder_lands_on_brain_tools_read_write(tmp_path: Path, answers_file: Path) -> None:
-    answers = _answers_with(
-        tmp_path,
-        answers_file,
-        staging={"host_dir": "/srv/brain/staging"},
-    )
-    instance = tmp_path / "instance"
-    init(answers, instance)
-    compose = yaml.safe_load((instance / "compose.yaml").read_text(encoding="utf-8"))
-    volumes = compose["services"]["brain-tools"]["volumes"]
-    # Read-write, because the importer moves each file to done/ or failed/ once it is read.
-    assert "/srv/brain/staging:/staging" in volumes
-    tools = yaml.safe_load((instance / "config/brain-tools.yaml").read_text(encoding="utf-8"))
-    assert tools["staging"] == {"dir": "/staging", "poll_seconds": 60.0}
-
-
-def test_a_brain_without_a_staging_folder_has_no_importer(instance: Path) -> None:
+def test_a_brain_has_no_staging_importer_nor_hand_off(instance: Path) -> None:
     tools = yaml.safe_load((instance / "config/brain-tools.yaml").read_text(encoding="utf-8"))
     assert "staging" not in tools
-
-
-def test_a_relative_staging_folder_is_refused(tmp_path: Path, answers_file: Path) -> None:
-    with pytest.raises(AnswersError, match="absolute"):
-        _answers_with(tmp_path, answers_file, staging={"host_dir": "staging"})
+    assert "handoff" not in tools
 
 
 def test_a_relative_mount_path_is_refused(tmp_path: Path, answers_file: Path) -> None:
@@ -1604,40 +1592,6 @@ def test_without_a_memory_export_neither_the_page_nor_the_mount_exists(
     compose = yaml.safe_load((instance / "compose.yaml").read_text(encoding="utf-8"))
     volumes = compose["services"]["brain-tools"]["volumes"]
     assert all("/hermes-memories" not in str(volume) for volume in volumes)
-
-
-def test_a_handoff_section_mounts_the_folder_and_adds_the_tool(tmp_path: Path, answers_file: Path) -> None:
-    raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
-    raw["handoff"] = {"host_dir": str(tmp_path / "handoff"), "move_hint": "rsync it to the team host"}
-    path = tmp_path / "handoff.yaml"
-    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    instance = tmp_path / "handoff-instance"
-    init(Answers.from_yaml(path), instance)
-    tools = ToolsConfig.from_yaml(instance / "config/brain-tools.yaml")
-    assert tools.handoff is not None
-    assert str(tools.handoff.dir) == "/handoff"
-    assert tools.handoff.move_hint == "rsync it to the team host"
-    guard = GuardConfig.from_yaml(instance / "config/brain-guard.yaml")
-    assert guard.mcp_tools["team_handoff"].autonomy == Autonomy.ASK
-    assert f"{tmp_path / 'handoff'}:/handoff" in (instance / "compose.yaml").read_text(encoding="utf-8")
-    owners = (instance / "owners.sh").read_text(encoding="utf-8")
-    assert f"chown -R 23002:\"$(stat -c %g .)\" '{tmp_path / 'handoff'}'" in owners
-    assert f"chmod 2775 '{tmp_path / 'handoff'}'" in owners
-
-
-def test_the_staging_folder_belongs_to_the_brain_so_it_can_move_files(
-    tmp_path: Path, answers_file: Path
-) -> None:
-    raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
-    raw["staging"] = {"host_dir": str(tmp_path / "staging")}
-    path = tmp_path / "staging.yaml"
-    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    instance = tmp_path / "staging-instance"
-    init(Answers.from_yaml(path), instance)
-    owners = (instance / "owners.sh").read_text(encoding="utf-8")
-    # Files extracted by root stay readable; done/ and failed/ need the folder to be the brain's.
-    assert f"chown -R 23002:\"$(stat -c %g .)\" '{tmp_path / 'staging'}'" in owners
-    assert f"chmod 2775 '{tmp_path / 'staging'}'" in owners
 
 
 def test_an_auto_effort_reaches_the_hermes_config_as_the_dict_form(

@@ -1,43 +1,25 @@
-"""Call tools: copy a transcript into raw verbatim, and hand a call over to the team brain.
+"""Call tools: copy a transcript into raw verbatim.
 
-Both move other people's words around, so the words are moved by code and never retyped by the
-model: a transcript of several hundred lines does not survive being written back token by token,
-and an empty transcript in raw cannot be fixed afterwards because raw is immutable.
-
-The hand-off has no federation behind it. The note is written into a folder outside the vault and
-removed from the vault; the owner moves the folder to the team brain, whose staging importer takes
-it in as an untrusted capture. The transcript stays in raw: it is the owner's record of the call,
-and raw is never rewritten.
+The words are moved by code and never retyped by the model: a transcript of several hundred lines
+does not survive being written back token by token, and an empty transcript in raw cannot be fixed
+afterwards because raw is immutable.
 """
 
 from __future__ import annotations
 
 import os
-import tempfile
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from second_brain.core.schema import SchemaError, VaultSchema, load_schema
 from second_brain.core.types import Autonomy, Effect, ToolSpec, Zone
 from second_brain.tools.registry import Tool
-from second_brain.tools.secrets import scan
 from second_brain.tools.vault import Provenance, Vault, VaultError, is_empty_note
 
-HANDOFF_PATH = "/handoff"
 FRONTMATTER = "---"
-
-
-class HandoffConfig(BaseModel):
-    """The folder a call handed to the team brain is written into, and how the owner moves it."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    dir: Path = Field(default=Path(HANDOFF_PATH))
-    move_hint: str = Field(default="", description="What the owner runs to move the folder over.")
 
 
 class TranscriptParams(BaseModel):
@@ -62,11 +44,6 @@ class TranscriptParams(BaseModel):
             "raw is kept, and a different one goes next to it under a new name."
         ),
     )
-
-
-class HandoffParams(BaseModel):
-    path: str = Field(min_length=1, description="The call note to hand over, vault-relative.")
-    reason: str = Field(min_length=1, description="Why it belongs to the team, in one line.")
 
 
 def split_note(content: str) -> tuple[dict[str, Any], list[str]]:
@@ -125,36 +102,13 @@ def _refused(exc: VaultError) -> dict[str, Any]:
     return {"ok": False, "code": exc.code, "message": exc.message}
 
 
-def _write_outside(directory: Path, name: str, content: str) -> Path:
-    """Write a new file into the hand-off folder. A name already there gets a number."""
-    directory.mkdir(parents=True, exist_ok=True)
-    stem, suffix = os.path.splitext(name)
-    target = directory / name
-    counter = 2
-    while target.exists():
-        target = directory / f"{stem}-{counter}{suffix}"
-        counter += 1
-    handle_fd, tmp = tempfile.mkstemp(dir=directory, prefix=".tmp-")
-    try:
-        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-    return target
-
-
 class CallTools:
     def __init__(
         self,
         vault: Vault,
-        handoff: HandoffConfig | None = None,
         schema: Callable[[], VaultSchema] | None = None,
     ) -> None:
         self._vault = vault
-        self._handoff = handoff
         self._schema = schema or (lambda: load_schema(vault.root))
 
     def transcript(self, params: TranscriptParams, provenance: Provenance) -> dict[str, Any]:
@@ -200,38 +154,6 @@ class CallTools:
             number += 1
             candidate = f"{stem} (rev {number}){suffix}"
 
-    def handoff(self, params: HandoffParams, provenance: Provenance) -> dict[str, Any]:
-        assert self._handoff is not None
-        schema = self._load_schema()
-        if not _in_zone(schema, params.path, (Zone.CALLS, Zone.INBOX)):
-            raise VaultError("zone_denied", f"{params.path} is not a call note or a capture")
-        content, _ = self._vault.read(params.path)
-        findings = scan(content)
-        if findings:
-            found = ", ".join(f"{finding.rule} at line {finding.line}" for finding in findings)
-            raise VaultError("secret_detected", f"not handing over {params.path}: {found}")
-        frontmatter, _ = split_note(content)
-        target = _write_outside(self._handoff.dir, Path(params.path).name, content)
-        try:
-            commits = [self._vault.delete(params.path, provenance)]
-        except VaultError:
-            target.unlink(missing_ok=True)
-            raise
-        for source in _list(frontmatter.get("sources")):
-            if source != params.path and _in_zone(schema, source, (Zone.INBOX,)):
-                try:
-                    commits.append(self._vault.delete(source, provenance))
-                except VaultError as exc:
-                    if exc.code != "not_found":
-                        raise
-        result: dict[str, Any] = {"ok": True, "handoff": target.name, "commits": commits}
-        transcript = frontmatter.get("transcript")
-        if isinstance(transcript, str) and transcript.strip():
-            result["transcript_kept"] = transcript.strip()
-        if self._handoff.move_hint:
-            result["move_hint"] = self._handoff.move_hint
-        return result
-
     def _load_schema(self) -> VaultSchema:
         try:
             return self._schema()
@@ -248,16 +170,8 @@ def _same_words(existing: str, content: str) -> bool:
     return body(existing) == body(content)
 
 
-def _list(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value.strip()] if value.strip() else []
-    if isinstance(value, list | tuple):
-        return [str(item).strip() for item in value if str(item).strip()]
-    return []
-
-
-def call_tools(vault: Vault, handoff: HandoffConfig | None = None) -> list[Tool]:
-    calls = CallTools(vault, handoff)
+def call_tools(vault: Vault) -> list[Tool]:
+    calls = CallTools(vault)
 
     def guarded(run: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         try:
@@ -269,11 +183,7 @@ def call_tools(vault: Vault, handoff: HandoffConfig | None = None) -> list[Tool]
         assert isinstance(params, TranscriptParams)
         return guarded(lambda: calls.transcript(params, provenance))
 
-    def handoff_call(params: BaseModel, provenance: Provenance) -> dict[str, Any]:
-        assert isinstance(params, HandoffParams)
-        return guarded(lambda: calls.handoff(params, provenance))
-
-    tools = [
+    return [
         Tool(
             spec=ToolSpec(
                 name="call_transcript",
@@ -291,33 +201,10 @@ def call_tools(vault: Vault, handoff: HandoffConfig | None = None) -> list[Tool]
             handler=transcript,
         ),
     ]
-    if handoff is not None:
-        tools.append(
-            Tool(
-                spec=ToolSpec(
-                    name="team_handoff",
-                    description=(
-                        "Hand a call note over to the team brain: it is written to the hand-off "
-                        "folder and removed from this vault, together with its source in the capture "
-                        "folder. The transcript stays in raw. The owner moves the folder to the team "
-                        "brain: tell them with the `move_hint` of the result. Undo with vault_undo on "
-                        "the commits, then remove the file from the hand-off folder."
-                    ),
-                    params=HandoffParams,
-                    effect=Effect.INTERNAL,
-                    autonomy=Autonomy.ASK,
-                ),
-                handler=handoff_call,
-            )
-        )
-    return tools
 
 
 __all__ = [
-    "HANDOFF_PATH",
     "CallTools",
-    "HandoffConfig",
-    "HandoffParams",
     "TranscriptParams",
     "call_tools",
     "is_empty_note",

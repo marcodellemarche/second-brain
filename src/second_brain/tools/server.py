@@ -22,19 +22,16 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 
-from second_brain.core.schema import load_schema
 from second_brain.tools.config import ToolsConfig, build_registry
 from second_brain.tools.memory_export import MemoryExporter
 from second_brain.tools.registry import Registry
 from second_brain.tools.remote import RemoteError, VaultRemote
-from second_brain.tools.staging import StagingImporter
 from second_brain.tools.vault import Provenance, Vault, VaultError
 
 log = logging.getLogger(__name__)
 
 INTEGRITY_VALUES: tuple[str, ...] = ("trusted", "untrusted")
 
-STAGING_IMPORT_SECONDS = 60.0
 REMOTE_SYNC_SECONDS = 300.0
 MEMORY_EXPORT_SECONDS = 3600.0
 
@@ -232,9 +229,6 @@ def main() -> None:
     vault = Vault(config.vault)
     start_human_commit_timer(vault, config.human_commit_seconds)
     host, port = config.listen.host, config.listen.port
-    if config.staging is not None:
-        importer = config.staging.importer(vault, load_schema(vault.root))
-        start_staging_timer(importer, config.staging.poll_seconds or STAGING_IMPORT_SECONDS)
     if config.remote is not None:
         start_remote_timer(config.remote.remote(vault), config.remote.poll_seconds or REMOTE_SYNC_SECONDS)
     if config.memory_export is not None:
@@ -265,36 +259,6 @@ def start_human_commit_timer(vault: Vault, seconds: float) -> threading.Thread:
             commit_human_changes_once(vault)
 
     thread = threading.Thread(target=loop, name="brain_tools-human-commit", daemon=True)
-    thread.start()
-    return thread
-
-
-def import_staging_once(importer: StagingImporter) -> int:
-    """One tick of the staging importer. A failure is logged, never raised."""
-    try:
-        results = importer.sweep()
-    except Exception:
-        log.exception("could not sweep the staging folder")
-        return 0
-    imported = 0
-    for result in results:
-        if result.ok:
-            imported += 1
-            log.info("imported %s as %s", result.source, result.note)
-        else:
-            log.warning("did not import %s: %s", result.source, result.error)
-    return imported
-
-
-def start_staging_timer(importer: StagingImporter, seconds: float) -> threading.Thread:
-    """Import the candidates in the background: brain_tools is the only writer of the vault."""
-
-    def loop() -> None:
-        while True:
-            time.sleep(seconds)
-            import_staging_once(importer)
-
-    thread = threading.Thread(target=loop, name="brain_tools-staging-import", daemon=True)
     thread.start()
     return thread
 

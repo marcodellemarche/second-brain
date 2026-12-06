@@ -60,7 +60,6 @@ APPROVAL_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "memory": ("content", "new_text"),
     "archive_discard": ("path",),
     "notify": ("text",),
-    "team_handoff": ("path",),
 }
 # The card, in the language the owner reads. `other` is a tool with no argument worth naming.
 APPROVAL_TEXTS: dict[str, dict[str, str]] = {
@@ -76,7 +75,6 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "memory": "Mi segno in memoria: {value}",
         "archive_discard": "Sposto nell'archivio degli scarti: {value}",
         "notify": "Messaggio che ti mando: {value}",
-        "team_handoff": "Passo al brain del team questa nota: {value}",
         "other": "Strumento {name}, con questi argomenti: {args}",
     },
     "en": {
@@ -91,7 +89,6 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "memory": "I will remember: {value}",
         "archive_discard": "Moving to the discard folder: {value}",
         "notify": "Message I will send you: {value}",
-        "team_handoff": "Handing this note over to the team brain: {value}",
         "other": "Tool {name}, with these arguments: {args}",
     },
 }

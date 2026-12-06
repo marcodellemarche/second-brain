@@ -125,8 +125,12 @@ def test_the_digest_surfaces_long_open_commitments_and_lint_findings() -> None:
     assert "Saying that the lint ran" in text
 
 
-def test_the_digest_asks_once_for_many_pending_calls() -> None:
-    assert "let the owner answer once" in _digest()
+def test_no_skill_routes_calls_between_brains() -> None:
+    for path in SKILLS.glob("*/SKILL.md"):
+        text = path.read_text(encoding="utf-8")
+        assert "team_handoff" not in text, path
+        assert "pending-team-question" not in text, path
+        assert "call router" not in text, path
 
 
 def test_the_documents_skill_passes_only_the_attachment_file_name() -> None:

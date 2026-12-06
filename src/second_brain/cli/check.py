@@ -232,7 +232,6 @@ def static_checks(instance: Path) -> list[CheckResult]:
             ("hermes.routes-no-web", partial(_routes_web_check, ctx)),
             ("sidecars_config", partial(_sidecars_config_check, ctx)),
             ("sidecar_routes", partial(_sidecar_routes_check, ctx)),
-            ("team_domains", partial(_team_domains_check, ctx)),
             ("scheduled_routes", partial(_scheduled_routes_check, ctx)),
             ("tools.listen", partial(_tools_listen_check, ctx)),
             ("guard.tools", partial(_guard_tools_check, ctx)),
@@ -770,9 +769,7 @@ def _sidecars_config_check(ctx: _Instance) -> CheckResult:
     if ctx.sidecars is None:
         return _fail(name, ctx.sidecars_error or "the sidecars config is not readable")
     sections = [
-        section
-        for section in ("vault_watcher", "call_router", "scheduler")
-        if getattr(ctx.sidecars, section) is not None
+        section for section in ("vault_watcher", "scheduler") if getattr(ctx.sidecars, section) is not None
     ]
     return _pass(name, f"config/sidecars.yaml loads: {', '.join(sections)}")
 
@@ -795,31 +792,6 @@ def _sidecar_routes_check(ctx: _Instance) -> CheckResult:
         return _fail(name, "; ".join(problems))
     count = len(ctx.sidecars.route_secrets)
     return _pass(name, f"all {count} routes are a webhook route with its secret file in {SECRETS_DIR}/")
-
-
-def _team_domains_check(ctx: _Instance) -> CheckResult:
-    name = "team_domains"
-    if ctx.sidecars is None:
-        return _fail(name, ctx.sidecars_error or "the sidecars config is not readable")
-    router = ctx.sidecars.call_router
-    domains = list(router.rules.team_domains) if router is not None else []
-    if not domains:
-        return _pass(name, "no team domain is set, so every call stays personal")
-    if ctx.guard is None:
-        return _fail(name, ctx.guard_error or "the guard config is not readable")
-    if ctx.guard.shape == "team":
-        # This brain is the team brain: a call it recognises as a team call is written here, so the
-        # domains are how it tells its own meetings from a 1:1.
-        return _pass(name, f"{', '.join(domains)} is the team, and this is the team brain")
-    if ctx.tools is not None and ctx.tools.handoff is not None:
-        return _pass(
-            name, f"{', '.join(domains)} is the team, and its calls are handed over with team_handoff"
-        )
-    return _fail(
-        name,
-        "team_domains is set but this brain has no team brain to route to: team calls would be lost"
-        f" (found {', '.join(domains)})",
-    )
 
 
 def _scheduled_routes_check(ctx: _Instance) -> CheckResult:

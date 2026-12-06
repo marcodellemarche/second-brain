@@ -1,4 +1,4 @@
-"""Sidecar configuration: one YAML file for the vault watcher, the call router and the scheduler.
+"""Sidecar configuration: one YAML file for the vault watcher and the scheduler.
 
 The file says which sidecars this brain runs and which Hermes webhook route each one posts to.
 It never holds a secret: `route_secrets` maps a route to the file holding its HMAC secret, and a
@@ -17,7 +17,6 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from second_brain.sidecars.call_router import DEFAULT_SETTLE_SECONDS, RouterConfig
 from second_brain.sidecars.scheduler import ScheduleConfig
 from second_brain.sidecars.webhook import SendEvent, sender_for
 
@@ -51,43 +50,27 @@ class VaultWatcherSection(BaseModel):
     ignore: list[str] | None = None
     brain_email: str = Field(default="brain@localhost", min_length=1)
     poll_seconds: float = Field(default=5, gt=0)
+    # Vault-relative folder where call notes land: a note there is sent as `call_arrived`.
+    calls_dir: str | None = None
 
     @field_validator("route")
     @classmethod
     def _check_route(cls, value: str) -> str:
         return _check_route(value)
 
-
-class CallRouterSection(BaseModel):
-    """Watch the capture folder and route every new call note."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    route: str = "ingest"
-    watch_dir: str = Field(min_length=1)
-    rules: RouterConfig = Field(default_factory=RouterConfig)
-    poll_seconds: float = Field(default=10, gt=0)
-    settle_seconds: float = Field(default=DEFAULT_SETTLE_SECONDS, ge=0)
-
-    @field_validator("route")
+    @field_validator("calls_dir")
     @classmethod
-    def _check_route(cls, value: str) -> str:
-        return _check_route(value)
-
-    @field_validator("watch_dir")
-    @classmethod
-    def _check_watch_dir(cls, value: str) -> str:
+    def _check_calls_dir(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         path = PurePosixPath(value.strip())
         if not value.strip():
-            raise ValueError("watch_dir must not be empty")
+            raise ValueError("calls_dir must not be empty")
         if path.is_absolute():
-            raise ValueError(f"watch_dir must be relative to the vault: {value!r}")
+            raise ValueError(f"calls_dir must be relative to the vault: {value!r}")
         if ".." in path.parts:
-            raise ValueError(f"watch_dir must not leave the vault: {value!r}")
+            raise ValueError(f"calls_dir must not leave the vault: {value!r}")
         return str(path)
-
-    def resolved_watch_dir(self, vault_dir: Path) -> Path:
-        return vault_dir / self.watch_dir
 
 
 class SchedulerSection(BaseModel):
@@ -107,7 +90,6 @@ class SidecarsConfig(BaseModel):
     webhook_base_url: str = Field(min_length=1)
     route_secrets: dict[str, Path] = Field(min_length=1)
     vault_watcher: VaultWatcherSection | None = None
-    call_router: CallRouterSection | None = None
     scheduler: SchedulerSection | None = None
 
     @model_validator(mode="before")
@@ -142,8 +124,6 @@ class SidecarsConfig(BaseModel):
         used: list[tuple[str, str]] = []
         if self.vault_watcher is not None:
             used.append((self.vault_watcher.route, "vault_watcher"))
-        if self.call_router is not None:
-            used.append((self.call_router.route, "call_router"))
         if self.scheduler is not None:
             used.extend(
                 (entry.route, f"scheduler entry {entry.name!r}") for entry in self.scheduler.schedule.entries
@@ -197,7 +177,6 @@ def _reject_secret_fields(value: Any, path: str) -> None:
 __all__ = [
     "CONFIG_ENV",
     "DEFAULT_CONFIG_PATH",
-    "CallRouterSection",
     "SchedulerSection",
     "SidecarsConfig",
     "SidecarsConfigError",

@@ -34,7 +34,6 @@ VALUES: dict[str, Any] = {
     "owner_id": OWNER_ID,
     "is_slack": False,
     "is_team": False,
-    "has_handoff": False,
     "owner_slack_id": "U0000000001",
     "owner_name": "Sample Owner",
     "language": "Italian",
@@ -426,12 +425,6 @@ def test_a_soul_searches_the_vault_before_asking() -> None:
     soul = render(TEMPLATES / "SOUL.md.j2", VALUES)
     assert "search the vault for it first" in soul
     assert "team_handoff" not in soul
-
-
-def test_a_soul_with_a_handoff_knows_the_team_brain() -> None:
-    soul = render(TEMPLATES / "SOUL.md.j2", {**VALUES, "has_handoff": True})
-    assert "team_handoff" in soul
-    assert "call-decision" in soul
 
 
 def test_thinking_is_off_by_default_and_follows_the_answers() -> None:

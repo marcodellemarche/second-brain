@@ -1,4 +1,4 @@
-"""Call tools: the transcript is copied by code, and a team call leaves the vault only by hand-off."""
+"""Call tools: the transcript is copied by code."""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ import pytest
 
 from second_brain.tools.calls import (
     CallTools,
-    HandoffConfig,
-    HandoffParams,
     TranscriptParams,
     call_tools,
     split_note,
@@ -177,54 +175,5 @@ def test_fill_never_rewrites_a_source_with_words(vault: Vault) -> None:
     assert raised.value.code == "immutable"
 
 
-# --- hand-off ------------------------------------------------------------------------------------
-
-
-def _call_note(vault: Vault) -> None:
-    vault.write(
-        CALL,
-        f"---\ntype: call\ntranscript: {RAW}\nsources:\n  - {SOURCE}\n---\n\n# Design session\n\nSummary.\n",
-        BRAIN,
-    )
-
-
-def test_a_handed_off_call_leaves_the_vault_and_waits_in_the_folder(vault: Vault, tmp_path: Path) -> None:
-    CallTools(vault).transcript(_params(), BRAIN)
-    _call_note(vault)
-    handoff = HandoffConfig(dir=tmp_path / "handoff", move_hint="rsync the folder")
-    result = CallTools(vault, handoff).handoff(HandoffParams(path=CALL, reason="team work"), BRAIN)
-    assert result["ok"]
-    assert result["move_hint"] == "rsync the folder"
-    assert result["transcript_kept"] == RAW
-    assert len(result["commits"]) == 2
-    written = tmp_path / "handoff" / Path(CALL).name
-    assert "Summary." in written.read_text(encoding="utf-8")
-    assert not (vault.root / CALL).exists()
-    assert not (vault.root / SOURCE).exists()
-    assert (vault.root / RAW).exists()
-
-
-def test_a_second_hand_off_with_the_same_name_does_not_overwrite(vault: Vault, tmp_path: Path) -> None:
-    folder = tmp_path / "handoff"
-    folder.mkdir()
-    (folder / Path(CALL).name).write_text("first\n", encoding="utf-8")
-    _call_note(vault)
-    result = CallTools(vault, HandoffConfig(dir=folder)).handoff(HandoffParams(path=CALL, reason="x"), BRAIN)
-    assert result["handoff"].endswith("-2.md")
-    assert (folder / Path(CALL).name).read_text(encoding="utf-8") == "first\n"
-
-
-def test_only_calls_and_captures_can_be_handed_off(vault: Vault, tmp_path: Path) -> None:
-    vault.write("people/alice.md", "# Alice\n\nprivate\n", BRAIN)
-    tools = CallTools(vault, HandoffConfig(dir=tmp_path / "handoff"))
-    for path in ("people/alice.md", RAW, "_brain/profile.md"):
-        with pytest.raises(VaultError) as raised:
-            tools.handoff(HandoffParams(path=path, reason="x"), BRAIN)
-        assert raised.value.code == "zone_denied"
-    assert not (tmp_path / "handoff").exists()
-
-
-def test_the_hand_off_tool_asks_and_exists_only_when_configured(vault: Vault, tmp_path: Path) -> None:
+def test_the_only_call_tool_is_the_transcript(vault: Vault) -> None:
     assert [tool.spec.name for tool in call_tools(vault)] == ["call_transcript"]
-    tools = {tool.spec.name: tool for tool in call_tools(vault, HandoffConfig(dir=tmp_path))}
-    assert tools["team_handoff"].spec.autonomy.value == "ask"

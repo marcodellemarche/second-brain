@@ -15,7 +15,7 @@ brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of 
    core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
                nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
-sidecars (one process) ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
+sidecars (one process) ── vault watcher, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the brain_guard heartbeat is missing or stale
 ```
@@ -58,7 +58,7 @@ An instance package can add its own sidecars (a mail poller, an audio worker, a 
 
 The vault watcher keeps a snapshot of every file's size and mtime and sends `{kind, path}` for what moved. It polls instead of using inotify, because the vault is a network-synced folder where inotify misses what the sync client writes underneath and fires on temporary files that never become notes. It never reads a note's content and never writes. It skips the bookkeeping folders, the temporary files of a sync in progress, and the paths the brain itself changed, recognised by a commit authored by `brain@localhost` in the last two polls. A sync conflict copy is reported immediately, because it is the one thing a human has to look at. A changed note waits until its size and mtime stop moving, because a half-written note is worse than a late event.
 
-The call router decides whether a new call note stays in the personal brain or goes to the team brain, before anything is ingested. The decision is made with ordered deterministic rules, not by a model: a wrong guess towards personal costs nothing, a wrong guess towards the team cannot be taken back. Anything it cannot decide is `ask`, and the note stays personal until the digest asks the user.
+A note created or changed in the capture folder of the calls is sent as `call_arrived` instead, and that event starts the ingest of the call. Every call that lands in a brain's capture folder is that brain's: which calls reach which vault is decided before the vault, where the recordings are synced, never by the brain. The ingest removes the note once the call is in the vault, so a note still there when the watcher starts was never ingested and is sent on its first poll.
 
 The scheduler fires the tasks Hermes is not allowed to schedule itself: the morning and evening digest, the nightly lint and the brief before a call. Its payload names the task and nothing else, no vault content and no instructions. Each entry fires at most once per due moment, and the last due moment that succeeded is kept in a small JSON file, so a restart does not lose the day and a brain that was off all night does not send yesterday's lint at noon.
 

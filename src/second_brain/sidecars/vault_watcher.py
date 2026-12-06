@@ -11,9 +11,11 @@ What is never reported:
   `.trash`), plus the temporary files of a sync in progress (`.~*`, `*.part`);
 - a path the brain changed itself, recognised by a commit authored by `brain@localhost` in the last
   two polls, so the brain's own writes do not come back as a user edit;
-- a file whose content is not markdown, unless it is a sync conflict;
-- anything under a folder another sidecar owns (`skip_dirs`): the call router reports the capture
-  folder of the calls itself, and a second event for the same note starts a second ingest run.
+- a file whose content is not markdown, unless it is a sync conflict.
+
+A note created or changed in the capture folder of the calls (`calls_dir`) is sent as
+`call_arrived`, which starts the ingest of that call. The ingest removes the note once it is in the
+vault, so a note still there at startup was never ingested and is sent on the first poll.
 
 A conflict copy (`*(conflicted copy*`, `*.sync-conflict-*`) is reported as soon as it appears: it is
 never ignored, because it is the one thing a human has to look at. A changed note waits until its
@@ -122,7 +124,7 @@ class VaultWatcher:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         recent_commits: RecentCommits | None = None,
-        skip_dirs: Iterable[str] = (),
+        calls_dir: str | None = None,
     ) -> None:
         if send is None:
             raise ValueError("send is required")
@@ -135,7 +137,7 @@ class VaultWatcher:
             raise ValueError(f"root is not a directory: {root}")
         self._root = resolved
         self._ignore = tuple(DEFAULT_IGNORE if ignore is None else ignore)
-        self._skip_dirs = frozenset(part.strip("/") for part in skip_dirs if part.strip("/"))
+        self._calls_prefix = f"{calls_dir.strip('/')}/" if calls_dir and calls_dir.strip("/") else None
         self._quiet_seconds = quiet_seconds
         self._send = send
         self._brain_email = brain_email
@@ -143,7 +145,9 @@ class VaultWatcher:
         self._clock = clock
         self._sleep = sleep
         self._recent_commits = recent_commits
-        self._snapshot: dict[str, _Entry] = self._scan()
+        self._snapshot: dict[str, _Entry] = {
+            path: entry for path, entry in self._scan().items() if not self._is_call(path)
+        }
         self._pending: dict[str, _Pending] = {}
         self._undelivered: dict[str, str] = {}
         self._stopped = False
@@ -196,7 +200,10 @@ class VaultWatcher:
                 continue
             if not _is_note(path):
                 continue
-            kind = "note_created" if previous is None else "note_changed"
+            if self._is_call(path):
+                kind = "call_arrived"
+            else:
+                kind = "note_created" if previous is None else "note_changed"
             waiting = self._pending.get(path)
             if waiting is not None and waiting.entry == entry and waiting.kind == kind:
                 continue
@@ -256,12 +263,7 @@ class VaultWatcher:
         """Size and mtime of every regular file worth watching. No content, no symlinks."""
         entries: dict[str, _Entry] = {}
         for dirpath, dirnames, filenames in os.walk(self._root, followlinks=False):
-            parent = Path(dirpath).relative_to(self._root)
-            dirnames[:] = sorted(
-                name
-                for name in dirnames
-                if not self._ignored(name) and (parent / name).as_posix() not in self._skip_dirs
-            )
+            dirnames[:] = sorted(name for name in dirnames if not self._ignored(name))
             for name in filenames:
                 full = Path(dirpath, name)
                 rel = full.relative_to(self._root).as_posix()
@@ -275,6 +277,9 @@ class VaultWatcher:
                     continue
                 entries[rel] = _Entry(info.st_size, info.st_mtime_ns)
         return entries
+
+    def _is_call(self, rel: str) -> bool:
+        return self._calls_prefix is not None and rel.startswith(self._calls_prefix) and _is_note(rel)
 
     def _ignored(self, name: str) -> bool:
         if any(fnmatch.fnmatchcase(name, pattern) for pattern in TEMP_PATTERNS):

@@ -274,7 +274,7 @@ services:
     mem_limit: 256m
     pids_limit: 128
 
-  # The vault watcher, the call router and the scheduler, one thread each in one process. A loop
+  # The vault watcher and the scheduler, one thread each in one process. A loop
   # that ends takes the process down with it, so Docker restarts the whole container. Internal
   # network only: what it watches is read-only, and the only thing it sends is a signed webhook.
   sidecars:

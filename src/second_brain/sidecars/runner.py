@@ -14,7 +14,6 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from second_brain.sidecars.call_router import CallRouter
 from second_brain.sidecars.config import SidecarsConfig, SidecarsConfigError
 from second_brain.sidecars.scheduler import Scheduler
 from second_brain.sidecars.vault_watcher import VaultWatcher
@@ -47,21 +46,10 @@ def build_loops(config: SidecarsConfig, wait: Callable[[float], object]) -> list
             send=config.sender(section.route),
             brain_email=section.brain_email,
             poll_seconds=section.poll_seconds,
-            skip_dirs=[config.call_router.watch_dir] if config.call_router is not None else [],
+            calls_dir=section.calls_dir,
             sleep=wait,
         )
         loops.append(Loop("vault_watcher", watcher.run_forever, watcher.stop))
-    if config.call_router is not None:
-        section = config.call_router
-        router = CallRouter(
-            section.resolved_watch_dir(config.vault_dir),
-            section.rules,
-            send=config.sender(section.route),
-            poll_seconds=section.poll_seconds,
-            settle_seconds=section.settle_seconds,
-            sleep=wait,
-        )
-        loops.append(Loop("call_router", router.run_forever, router.stop))
     if config.scheduler is not None:
         section = config.scheduler
         routes = {entry.route for entry in section.schedule.entries}

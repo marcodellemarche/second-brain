@@ -27,14 +27,13 @@ from second_brain.tools.calendar import (
     ServiceAccountToken,
     calendar_tools,
 )
-from second_brain.tools.calls import HandoffConfig, call_tools
+from second_brain.tools.calls import call_tools
 from second_brain.tools.core_vault import vault_tools
 from second_brain.tools.links import LinkConfig, link_tools
 from second_brain.tools.memory_export import MemoryExportConfig
 from second_brain.tools.notify import NotifyConfig, notify_tools
 from second_brain.tools.registry import ExtensionError, ExtensionSettings, Registry, Tool
 from second_brain.tools.remote import RemoteConfig
-from second_brain.tools.staging import StagingConfig
 from second_brain.tools.vault import Vault, VaultConfig
 from second_brain.tools.weather import weather_tools
 
@@ -126,10 +125,6 @@ class ToolsConfig(BaseModel):
     links: LinkConfig | None = None
     archive: ArchiveConfig | None = None
     notify: NotifyConfig | None = None
-    # The folder the owner moves candidates from another brain into. Absent, nothing is imported.
-    staging: StagingConfig | None = None
-    # The folder a call handed to the team brain is written into. Absent, there is no team_handoff.
-    handoff: HandoffConfig | None = None
     # The repo the vault is published into, and what is merged there. Absent, nothing syncs.
     remote: RemoteConfig | None = None
     # A read-only copy of the brain's own memory, written to one vault page. Absent, no copy.
@@ -220,7 +215,7 @@ def build_registry(
     vault = Vault(config.vault)
     for tool in vault_tools(vault):
         registry.add(tool)
-    for tool in call_tools(vault, config.handoff):
+    for tool in call_tools(vault):
         registry.add(tool)
     for tool in _optional_tools(config, calendar_backend):
         registry.add(tool)

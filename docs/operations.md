@@ -38,7 +38,6 @@ The order matters: the static checks pass before anything starts, and the live c
 | `hermes.routes-no-web` | A webhook route can reach the web. |
 | `sidecars_config` | `config/sidecars.yaml` does not load. |
 | `sidecar_routes` | A sidecar route is missing in Hermes, or its secret file is missing. |
-| `team_domains` | Team domains are set in a `personal` brain, where a team call has nowhere to go. |
 | `scheduled_routes` | A scheduled route has web, mirrors into chat, or something other than the digest delivers. |
 | `tools.listen` | brain-tools listens on loopback, so Hermes cannot reach it. |
 | `guard.tools` | The guard tool table and the tools registry disagree. |

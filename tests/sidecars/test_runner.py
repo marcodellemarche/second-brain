@@ -35,8 +35,6 @@ route_secrets:
 
 ALL_SECTIONS = """
 vault_watcher: {}
-call_router:
-  watch_dir: calls
 scheduler:
   schedule:
     timezone: Europe/Rome
@@ -51,7 +49,7 @@ def test_every_configured_section_is_a_loop(tmp_path: Path) -> None:
 
     loops = build_loops(config, lambda _seconds: None)
 
-    assert [loop.name for loop in loops] == ["vault_watcher", "call_router", "scheduler"]
+    assert [loop.name for loop in loops] == ["vault_watcher", "scheduler"]
 
 
 def test_an_absent_section_does_not_run(tmp_path: Path) -> None:

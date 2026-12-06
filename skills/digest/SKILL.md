@@ -21,7 +21,7 @@ A team vault is one whose schema has a `systems` zone and an empty `brain_pages`
 
 **Worth a look.** The lint findings added since the last digest that need a person: a contradiction between two pages, a broken link, a page whose `updated` is old for something that moves fast. One line each with the links to the pages involved, and what the reader would have to decide. A finding the lint reported before is not repeated. A list of orphans is one line with the count, not every path.
 
-**Waiting for the team.** Calls still waiting for a yes, captures the triage could not place, and anything the policy sent to `ask` that is still pending, when a tool lists them.
+**Waiting for the team.** Captures the triage could not place, and anything the policy sent to `ask` that is still pending, when a tool lists them.
 
 The morning run is the one that matters. An evening run with nothing new says so in one line and stops.
 
@@ -45,7 +45,7 @@ The sections below are for a personal vault. Keep a section only when it has som
 
 **Held back.** Notes the owner edited that the vault left uncommitted because they look like a credential: the vault's held-back list gives the path and which rule matched. Tell the owner which file to clean, and never print the value, not even a fragment. Say that until the secret is gone the file stays outside the commits.
 
-**Waiting for you.** Open questions that need the owner's answer: a call the router could not classify (`status: pending-team-question` in a call note, with the reason it gave and its title, so the owner can answer "team" or "personal" in chat), a team call still waiting in the capture folder for the owner's yes to hand it over, a capture the triage could not place (`status: pending-review` in an inbox note, with what is missing), a `notify_feedback` proposal waiting for a yes, anything the policy sent to `ask` and is still pending, and the memory writes staged for approval, which stay pending until the owner approves them. One line each, with what happens on yes and on no. When more than two calls wait for "team" or "personal", do not list them one by one: say how many there are, propose one answer for all of them from what they share (the same team markers, the same participants), name the ones that look different, and let the owner answer once. The staged memory writes appear only when a tool lists them: if no tool does, leave that line out instead of guessing what is waiting.
+**Waiting for you.** Open questions that need the owner's answer: a capture the triage could not place (`status: pending-review` in an inbox note, with what is missing), a `notify_feedback` proposal waiting for a yes, anything the policy sent to `ask` and is still pending, and the memory writes staged for approval, which stay pending until the owner approves them. One line each, with what happens on yes and on no. The staged memory writes appear only when a tool lists them: if no tool does, leave that line out instead of guessing what is waiting.
 
 ## Tone and length
 

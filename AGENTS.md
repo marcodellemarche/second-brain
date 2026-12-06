@@ -17,7 +17,7 @@ brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of 
    core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
                nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
-sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
+sidecars ── vault watcher, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the brain_guard heartbeat is missing or stale
 ```
@@ -27,7 +27,7 @@ Security model, short version: assume a prompt injection will eventually convinc
 ## Core concepts (use these names everywhere)
 
 - **Zones**: logical vault areas, mapped to localized folder names by `_meta/SCHEMA.md` of each vault. Logical names: `inbox`, `raw`, `calls`, `topics`, `knowledge`, `ideas`, `projects`, `people`, `work`, `documents`, `answers`, `drawings`, `archive`, `_brain`, `_meta`. Code always uses logical names and resolves them through the schema map.
-- **Frontmatter keys are always English**: `type`, `created`, `updated`, `tags`, `domain`, `share`, `sources`, `confidence`, `contested`, `trust`, `status`, `date`, `start`, `participants`, `organizer`, `event`, `audio`, `transcript`, `category`, `parties`, `issued`, `expires`, `original`, `original_sha256`, `project`, `jira`, `due`, `index`, and for the call router `participant_emails`, `organizer_email`, `calendar`, `generic`.
+- **Frontmatter keys are always English**: `type`, `created`, `updated`, `tags`, `domain`, `share`, `sources`, `confidence`, `contested`, `trust`, `status`, `date`, `start`, `participants`, `organizer`, `event`, `audio`, `transcript`, `category`, `parties`, `issued`, `expires`, `original`, `original_sha256`, `project`, `jira`, `due`, `index`.
 - **Effect classes** of a tool: `read`, `internal` (changes only our own data, undoable), `visible` (seen by other people: shared expenses, calendar invites, media requests), `external` (leaves the system: web fetch, questions to another brain, PRs to other repos).
 - **Autonomy levels**: `auto` (just do it, audit only), `notify` (do it, report in the daily digest with undo), `ask` (needs an approval bound to the exact call), `never`.
 - **Session flags** kept by brain_guard: `untrusted_seen` (the session read mail, web, call transcripts, another brain's answer, or a note with `trust: untrusted`) and `private_seen` (the session read private notes, `_brain`, documents or mail). Children (subagents, delegated runs) inherit their parent's flags and sender.
@@ -59,7 +59,7 @@ docs/                 architecture, threat model, configuration, extending
 src/second_brain/
   guard/              Hermes plugin (brain_guard): policy engine, session state, budget, sanitizer, audit
   tools/              MCP server (brain_tools): registry, core tools, vault ops, secret scanner
-  sidecars/           vault watcher, call router, scheduler
+  sidecars/           vault watcher, scheduler
   gate/               model gate
   cli/                `sb` command: init an instance, scaffold a vault, check a deployment
 templates/

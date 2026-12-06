@@ -35,8 +35,6 @@ An event that already has its brief is done: do not rewrite it, do not extend it
 
 Stop gathering when you have enough for a short brief. Reading the whole vault for one meeting is how a brief becomes a report.
 
-Work calls of a team, where every participant sits in a team domain, are briefed only from the personal vault. The team brain is not available to this run, so say nothing about it: no line about team notes, no note about what is missing.
-
 ## 3. Write the brief
 
 One `vault_write` to `<calls>/<YYYY-MM-DD>-<slug>-brief.md`, with frontmatter `type: call`, `status: brief`, `date`, `start`, `participants`, `event` (the event title as the calendar gives it), `sources` (every note you used, as paths), and `trust: untrusted` when the event came from someone else's invite or when any source you used is untrusted. Body in the vault's language, five short sections:
