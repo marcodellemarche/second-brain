@@ -121,3 +121,6 @@ class ToolSpec(BaseModel):
     # One line for the approval card, with `{arg}`, `{arg|fallback}` and `{list_arg:key}` taken
     # from the call's arguments, for example "Create branch `{name}` in {repo|the default repo}".
     approval: str = ""
+    # The tool reads a chat attachment by file name: brain_guard copies that file out of Hermes'
+    # cache into the attachment volume before the call, and only then.
+    takes_attachment: bool = False

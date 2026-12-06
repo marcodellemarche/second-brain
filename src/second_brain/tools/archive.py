@@ -528,6 +528,7 @@ def archive_tools(config: ArchiveConfig) -> list[Tool]:
                 params=StoreParams,
                 effect=Effect.INTERNAL,
                 autonomy=Autonomy.NOTIFY,
+                takes_attachment=True,
                 hosts=ARCHIVE_HOSTS,
                 credentials=ARCHIVE_CREDENTIALS,
             ),

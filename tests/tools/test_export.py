@@ -218,3 +218,25 @@ def test_an_approval_line_travels_to_the_guard_table() -> None:
         }
     )
     assert config.tool_classes()["branch_create"].approval == "Create branch `{name}`."
+
+
+def test_a_tool_that_takes_an_attachment_says_so_to_the_guard() -> None:
+    from pydantic import BaseModel
+
+    from second_brain.core.types import Autonomy, Effect, ToolSpec
+    from second_brain.tools.export import _guard_class
+
+    class Params(BaseModel):
+        source: str
+
+    spec = ToolSpec(
+        name="file_it",
+        description="x",
+        params=Params,
+        effect=Effect.INTERNAL,
+        autonomy=Autonomy.NOTIFY,
+        takes_attachment=True,
+    )
+    assert _guard_class(spec)["attachment"] is True
+    plain = spec.model_copy(update={"takes_attachment": False})
+    assert "attachment" not in _guard_class(plain)

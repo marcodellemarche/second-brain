@@ -55,8 +55,8 @@ volumes:
   data:
   # Hermes' own home: session history, skills, the memory files.
   hermes-home:
-{% if has_archive %}
-  # Chat attachments the guard copies out of Hermes' cache for archive_store.
+{% if has_attachments %}
+  # Chat attachments the guard copies out of Hermes' cache for the tools that file them.
   attachments:
 {% endif %}
 
@@ -136,7 +136,7 @@ services:
       - {{ media_dir }}:{{ media_dir }}
       - guard:/guard
       - hermes-home:/opt/data
-{% if has_archive %}
+{% if has_attachments %}
       - attachments:/attachments
 {% endif %}
       # The product skills, copied by `sb init`. Read-only, so a skill write approved from the chat
@@ -216,7 +216,7 @@ services:
       - data:/data
       # Media Hermes wrote, read-only: a reply may point at a file, and that is all.
       - {{ media_dir }}:{{ media_dir }}:ro
-{% if has_archive %}
+{% if has_attachments %}
       # Written by the guard inside Hermes; brain-tools only reads the attachment it is told to store.
       - attachments:/attachments:ro
 {% endif %}

@@ -216,6 +216,10 @@ def git_init(root: Path) -> None:
     subprocess.run(["git", "init", "-q", str(root)], capture_output=True, text=True, check=False)
 
 
+def takes_attachments(registry: Registry) -> bool:
+    return any(spec.takes_attachment for spec in registry.specs())
+
+
 def guard_config(answers: Answers, registry: Registry) -> GuardConfig:
     """The guard config: the tool table exported from the registry, plus the vault paths."""
     exported = export_guard_classes(registry)
@@ -231,7 +235,7 @@ def guard_config(answers: Answers, registry: Registry) -> GuardConfig:
         private_prefixes=(schema.folder("_brain"), schema.folder("documents")),
         untrusted_prefixes=(schema.folder("raw"),),
         media_dir=str(answers.media_dir),
-        attachment_inbox=str(ATTACHMENT_INBOX) if answers.archive_config is not None else None,
+        attachment_inbox=str(ATTACHMENT_INBOX) if takes_attachments(registry) else None,
         mcp_tools=exported,
         admin_senders=(answers.owner_id,),
         members=answers.member_ids,
@@ -599,8 +603,8 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         # The memory the brain keeps for itself is on a volume of its own, mounted read-only into
         # brain-tools only when this brain copies it into the vault.
         "has_memory_export": answers.memory_export is not None,
-        # Chat attachments reach brain-tools through a volume of their own, only with an archive.
-        "has_archive": answers.archive_config is not None,
+        # Chat attachments reach brain-tools through a volume of their own, only when a tool reads one.
+        "has_attachments": takes_attachments(registry),
         # The skills this instance schedules by name, so the Hermes config gets a route for each.
         "scheduled_skills": sorted(answers.schedule.skills),
         "deliver_platform": answers.channel.lower(),

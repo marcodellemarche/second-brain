@@ -21,6 +21,7 @@ class ToolClass:
     taints_untrusted: bool = False
     taints_private: bool = False
     approval: str = ""
+    attachment: bool = False
 
 
 UNKNOWN = ToolClass(Effect.EXTERNAL, Autonomy.NEVER, True, True)

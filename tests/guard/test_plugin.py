@@ -990,7 +990,8 @@ def _archive_guard(tmp_path: Path, hermes_config: Path, inbox: Path | None) -> p
             **CONFIG,
             "mcp_tools": {
                 **CONFIG["mcp_tools"],
-                "archive_store": {"effect": "internal", "autonomy": "notify"},
+                "archive_store": {"effect": "internal", "autonomy": "notify", "attachment": True},
+                "plain_store": {"effect": "internal", "autonomy": "notify"},
             },
             "guard_dir": str(tmp_path / "guard"),
             "hermes_config_path": str(hermes_config),
@@ -1027,6 +1028,15 @@ def test_stamp_guard_copies_nothing_for_another_tool(tmp_path: Path, hermes_conf
     inbox = tmp_path / "attachments"
     inbox.mkdir()
     _store(_archive_guard(tmp_path, hermes_config, inbox), tool="mcp__brain__vault_write")
+    assert list(inbox.iterdir()) == []
+
+
+def test_stamp_guard_copies_nothing_for_a_tool_that_takes_no_attachment(
+    tmp_path: Path, hermes_config: Path
+) -> None:
+    inbox = tmp_path / "attachments"
+    inbox.mkdir()
+    _store(_archive_guard(tmp_path, hermes_config, inbox), tool="mcp__brain__plain_store")
     assert list(inbox.iterdir()) == []
 
 

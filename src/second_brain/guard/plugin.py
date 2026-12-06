@@ -52,7 +52,6 @@ URL_TOOLS = frozenset({"web_extract", "browser_navigate"})
 ARGS_PREVIEW_CHARS = 200
 # The two calendar tools that always ask, whatever the session looks like.
 CALENDAR_WRITE_TOOLS = frozenset({"calendar_main_write", "calendar_invite"})
-ARCHIVE_STORE_TOOL = f"{MCP_PREFIX}archive_store"
 VISION_TOOL = "vision_analyze"
 # The argument that says what a call is about, per tool. Anything else falls back to the preview.
 APPROVAL_ARGUMENTS: dict[str, tuple[str, ...]] = {
@@ -442,7 +441,9 @@ class Guard:
             return {"action": "block", "message": NO_VERDICT_MESSAGE}
         if verdict.decision.action == "block":
             return None
-        if tool_name == ARCHIVE_STORE_TOOL and self.config.attachment_inbox and isinstance(args, dict):
+        tool_class = self.tool_classes.get(_policy_name(tool_name))
+        takes_attachment = tool_class is not None and tool_class.attachment
+        if takes_attachment and self.config.attachment_inbox and isinstance(args, dict):
             source = str(args.get("source", ""))
             stage_attachment(source, self.config.attachment_sources, self.config.attachment_inbox)
         return {

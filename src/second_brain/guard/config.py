@@ -38,6 +38,7 @@ class McpToolPolicy(BaseModel):
     taints_untrusted: bool = False
     taints_private: bool = False
     approval: str = ""
+    attachment: bool = False
 
 
 class ReviewerConfig(BaseModel):
@@ -115,7 +116,12 @@ class GuardConfig(BaseModel):
         """The brain_tools table `classify` looks tools up in, keyed by name without the prefix."""
         return {
             name: ToolClass(
-                tool.effect, tool.autonomy, tool.taints_untrusted, tool.taints_private, tool.approval
+                tool.effect,
+                tool.autonomy,
+                tool.taints_untrusted,
+                tool.taints_private,
+                tool.approval,
+                tool.attachment,
             )
             for name, tool in self.mcp_tools.items()
         }
