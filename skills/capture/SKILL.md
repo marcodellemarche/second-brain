@@ -11,9 +11,9 @@ Use this when the owner sends something to keep and nothing to answer: a thought
 
 Read `_meta/SCHEMA.md` and take the folder of the `inbox` zone from its `zones` block, plus the allowed `types` and `tags`. Folders and file names follow the vault's language; the frontmatter stays in English. Never assume a folder name from this page: the schema map is the only source.
 
-## Is it a reminder?
+## Is it something to do?
 
-If the message is clearly a reminder ("remind me to...", "don't forget...", "I have to ... by ..."), do not write a capture note: use the reminders skill instead, which records the due date and the reminder itself. When it is genuinely both, the reminder wins and the capture is not written.
+If the message is clearly something to do ("remind me to...", "don't forget...", "I have to ... by ..."), do not write a capture note: add it with `todo_add`, with `due` only when a date was said, resolved against the current time line at the end of the message ("Now: ..." or "Adesso: ..."). Ask one short question when the day is ambiguous. Nothing goes on a calendar. When it is genuinely both, the todo item wins and the capture is not written.
 
 ## Writing the note
 

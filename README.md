@@ -26,7 +26,7 @@ The project is built around one assumption: sooner or later a prompt injection w
 ## What it does
 
 - Write a thought, forward a message, send a voice note or a photo of a document: it lands in the vault inbox with its source, and the nightly triage files it in the right page.
-- A recorded call dropped in the inbox is split into a summary, the raw transcript (kept untrusted) and the commitments it contains, which become calendar reminders.
+- A recorded call dropped in the inbox is split into a summary, the raw transcript (kept untrusted) and the actions it contains, which land on one todo list in the vault.
 - A morning digest with weather, calendar, what is due and what the brain did overnight (with undo hints), and a brief before meetings with other people.
 - Research, ideas to develop and open questions found in the vault are worked in the chat and saved as notes.
 - A nightly lint pass finds orphans, broken links, frontmatter outside the schema and contradictions.

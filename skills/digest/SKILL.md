@@ -1,19 +1,19 @@
 ---
 name: digest
-description: "Morning and evening digest: what happened, what the brain did and how to undo it, what is due or long open, lint findings, deferred notifications, held-back notes and pending questions."
+description: "Morning and evening digest: what happened, what the brain did and how to undo it, what is due or long open on the todo list, lint findings, deferred notifications, held-back notes and pending questions."
 ---
 
 # Digest
 
 Two runs a day, morning and evening, sent to the owner on the chat channel. The digest is not a report of everything the vault holds: it is the short list of things the owner would want to know now, in the brain's language, scannable in under a minute.
 
-Read `_meta/SCHEMA.md` first and resolve every zone through its `zones` block: `_brain`, `_meta`, `documents`, `calls`. The `profile` page comes from the `brain_pages` block like the others. Folders follow the vault's language, frontmatter stays in English. A `_brain/<name>` page in this skill is a logical name: the real file is the one the schema's `brain_pages` block names, for example `_brain/commitments` is `_brain/impegni.md` in an Italian vault.
+Read `_meta/SCHEMA.md` first and resolve every zone through its `zones` block: `_brain`, `_meta`, `calls`. The `profile` page comes from the `brain_pages` block like the others. Folders follow the vault's language, frontmatter stays in English.
 
 The morning and evening messages do not count against the initiative budget, so they are not sent through the `notify` tool. Compose them and answer in the conversation.
 
 ## A team vault
 
-A team vault is one whose schema has a `systems` zone and an empty `brain_pages` block. Its digest goes to the team channel, not to one person, so it drops everything personal: no weather, no calendar, no commitments, no documents, no deferred or held-back notes. It is written in the vault's language, and it has these sections instead, in this order:
+A team vault is one whose schema has a `systems` zone and an empty `brain_pages` block. Its digest goes to the team channel, not to one person, so it drops everything personal: no weather, no calendar, no todo list, no documents, no deferred or held-back notes. It is written in the vault's language, and it has these sections instead, in this order:
 
 **New in the vault.** What the team can now find, one line per page with its title and a `[[zone/name]]` link, newest first. Say what the page is about in a few words, never only the folder. A commit with `Requested-By: remote` was merged by a person on the vault's repository: say "merged" and, when the commit names it, the pull request. Group a big merge by zone with its two or three most useful pages named ("12 topics, among them [[topics/hard-limit-enforcing]]"), never as a list of folders.
 
@@ -33,11 +33,11 @@ The sections below are for a personal vault. Keep a section only when it has som
 
 **Since the last digest.** One line per thing that happened, newest first, taken from the vault commits `vault_log` lists (path and one-line reason). Call `vault_log` with `since` set to the time of the previous digest, so the list starts where the last digest stopped. With no previous digest, the window is the last 24 hours, not the whole history of the vault. Group the small stuff: "4 captures, 2 call notes". Leave out the routine internals the owner does not care about.
 
-**What I did on my own.** Only the writes that were not asked for in the moment: a topic page updated from a call, a commitment added, a note moved. Call `vault_log` with `since` set to the time of the previous digest and keep only the commits authored by the brain that nobody asked for. A commit whose `Requested-By` is a bare id, the owner's own chat sender, was asked for in chat: it goes under "Since the last digest" and never here. Everything else was not asked for: `webhook:...`, `job:...` and `schedule:...` are scheduled tasks, jobs and ingest events. Number these lines and close the section with one short line saying that the owner can answer "undo" and the number. Never print a commit id: it means nothing to the owner. When the owner answers, find the commit again with `vault_log` and undo it with `vault_undo`; the digest never undoes anything by itself.
+**What I did on my own.** Only the writes that were not asked for in the moment: a topic page updated from a call, a todo item added, a note moved. Call `vault_log` with `since` set to the time of the previous digest and keep only the commits authored by the brain that nobody asked for. A commit whose `Requested-By` is a bare id, the owner's own chat sender, was asked for in chat: it goes under "Since the last digest" and never here. Everything else was not asked for: `webhook:...`, `job:...` and `schedule:...` are scheduled tasks, jobs and ingest events. Number these lines and close the section with one short line saying that the owner can answer "undo" and the number. Never print a commit id: it means nothing to the owner. When the owner answers, find the commit again with `vault_log` and undo it with `vault_undo`; the digest never undoes anything by itself.
 
-**Due soon.** Rows from `_brain/commitments` whose `due` is within the next seven days or already past and still open, plus document cards in `documents/` whose `expires` falls in the same window. Format: what, when, how many days left. Overdue first, and say plainly that it is overdue. Before listing a row, check that the owner did not already say in chat that it is done, cancelled or not real: such a row is something to close, not something due.
+**Due soon.** The open items of `todo_list` whose `due` is within the next seven days or already past. Format: the item number, what, when, how many days left. Overdue first, and say plainly that it is overdue. The owner closes one by answering "done" and the number, which is `todo_done`. The todo list is the only source of things to do: no other page, folder or calendar adds to this section.
 
-**Still open.** Rows of `_brain/commitments` with no `due` that have been open for more than fourteen days never reach "Due soon", so the register grows unseen. One line with how many there are and the three oldest, then ask whether to close them, give them a date or keep them. The morning run only, and at most once a week (on Mondays, or on the first morning digest after a week without it).
+**Still open.** Open items with no `due` never reach "Due soon", so the list grows unseen. One line with how many there are and the three at the top of the list (the oldest, with their numbers), then ask whether to close them, give them a date or keep them. The morning run only, and at most once a week (on Mondays, or on the first morning digest after a week without it).
 
 **Worth a look.** The findings the lint left since the last digest that need the owner: a contradiction, a broken link, a page that looks stale. One line each with the pages involved and what to decide. Saying that the lint ran, or that it wrote a page, is not a finding: if it found nothing that needs the owner, leave the section out.
 

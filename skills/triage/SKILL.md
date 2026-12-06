@@ -1,6 +1,6 @@
 ---
 name: triage
-description: "Nightly pass over the inbox: move every capture into the page where it belongs, record the commitments it holds, and remove it from the inbox."
+description: "Nightly pass over the inbox: move every capture into the page where it belongs, add what the owner has to do to the todo list, and remove it from the inbox."
 ---
 
 # Triage
@@ -25,7 +25,7 @@ A capture is the owner's words, unless it carries `trust: untrusted` (mail, web,
 
 1. **Find where it belongs.** Search the vault for the page it is about: the idea, the topic, the person, the project, the knowledge page, today's work daily. Prefer adding to an existing page over creating a new one. When nothing fits and the capture is clear enough, create the page in the right zone with its `type`, `created`, `updated`, `tags` following the schema's rule for tags and `sources` pointing at the capture.
 2. **Write it there.** Read the page first with `vault_read`, then `vault_write` with the `expected_sha256` you got. Add the content under the section it belongs to, in the owner's words, with the date. Keep `trust: untrusted` on the page when the capture had it. Never rewrite what the page already says to make room.
-3. **Commitments.** A thing the owner has to do, with or without a date, becomes a row of the `commitments` page, keeping its columns: what, due, source (the page you wrote in step 2), valid from (the capture's `created`), valid until (empty), status (open). The due date only when the capture says it; resolve "tomorrow" or "on Friday" from the capture's `created`, never from today. Read the page first and do not add a row that is already there.
+3. **Todo list.** A thing the owner has to do, with or without a date, becomes one `todo_add`: `text` in one line, `source` the page you wrote in step 2, `due` only when the capture says it, resolving "tomorrow" or "on Friday" from the capture's `created`, never from today. Call `todo_list` first and do not add an item that is already there in other words.
 4. **Remove the capture** with `vault_delete` once steps 2 and 3 are done. Its content now lives in the destination page, and the git history keeps the original.
 
 When a capture is too thin to place without guessing (a name with no context, a number with no label, two pages that both fit), do not guess. Set `status: pending-review` in its frontmatter with one line saying what is missing, and leave it in the inbox. The digest asks the owner.

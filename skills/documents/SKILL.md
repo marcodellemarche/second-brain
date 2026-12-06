@@ -92,7 +92,9 @@ Say what was filed, in which folder of the archive (and that you created it, whe
 
 **Do not print the number of an identity document in chat unless the owner asks for it.** The card in the vault is the place for it, so refer to the document by its card path ("I filed your identity card, `documents/Identity card.md`"). When the owner asks for the number, give it. The same goes for a passport, a licence, a health card and any document whose number is an identifier of a person.
 
-An invoice or a contract reference is not an identity number: an amount and a due date are fine to say, and useful, since the digest will remind the owner before the due date.
+An invoice or a contract reference is not an identity number: an amount and a due date are fine to say.
+
+When the card has a date the owner has to act on (an invoice to pay, an identity document or a contract that expires), add one item with `todo_add`: what to do, `due` that date, `source` the card path. The digest reminds the owner from the todo list, not from the cards.
 
 ## 8. When the original is wrong or duplicated
 

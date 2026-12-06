@@ -121,7 +121,7 @@ def test_the_digest_never_prints_commit_ids() -> None:
 def test_the_digest_surfaces_long_open_commitments_and_lint_findings() -> None:
     text = _digest()
     assert "**Still open.**" in text
-    assert "open for more than fourteen days" in text
+    assert "Open items with no `due`" in text
     assert "Saying that the lint ran" in text
 
 
@@ -139,10 +139,21 @@ def test_the_documents_skill_passes_only_the_attachment_file_name() -> None:
     assert "in the media folder that Hermes wrote" not in text
 
 
-def test_reminders_read_today_from_the_current_time_line() -> None:
-    text = (SKILLS / "reminders" / "SKILL.md").read_text(encoding="utf-8")
+def test_a_todo_from_chat_reads_today_from_the_current_time_line() -> None:
+    text = (SKILLS / "capture" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`todo_add`" in text
     assert "current time line" in text
-    assert "already in the past is a mistake" in text
+
+
+def test_things_to_do_live_only_on_the_todo_list() -> None:
+    assert not (SKILLS / "reminders").exists()
+    for name in ("digest", "brief", "triage", "ingest-call"):
+        text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+        assert "todo_list" in text, name
+        assert "_brain/commitments" not in text, name
+        assert "calendar_create" not in text, name
+    for name in ("triage", "ingest-call"):
+        assert "todo_add" in (SKILLS / name / "SKILL.md").read_text(encoding="utf-8"), name
 
 
 def test_location_writes_the_columns_the_code_reads() -> None:

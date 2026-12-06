@@ -67,7 +67,7 @@ templates/
   vault/{it,en}/      initial vault structure and SCHEMA.md per language
   hermes/             hardened Hermes config, SOUL template
   deploy/             docker compose, egress proxy config
-skills/               core Hermes skills (capture, digest, ingest, reminders, documents)
+skills/               core Hermes skills (capture, digest, ingest, triage, documents)
 tests/                unit tests per package; tests/security/ for attack scenarios
 ```
 
