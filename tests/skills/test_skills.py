@@ -151,9 +151,17 @@ def test_things_to_do_live_only_on_the_todo_list() -> None:
         text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
         assert "todo_list" in text, name
         assert "_brain/commitments" not in text, name
-        assert "calendar_create" not in text, name
+        if name != "ingest-call":
+            assert "calendar_create" not in text, name
     for name in ("triage", "ingest-call"):
         assert "todo_add" in (SKILLS / name / "SKILL.md").read_text(encoding="utf-8"), name
+
+
+def test_an_appointment_from_a_call_goes_to_the_assistant_calendar_only() -> None:
+    text = (SKILLS / "ingest-call" / "SKILL.md").read_text(encoding="utf-8")
+    assert "An appointment is not a todo" in text
+    assert "`calendar_list` on that day first" in text
+    assert "Never invite anyone and never write to the main calendar from a call" in text
 
 
 def test_location_writes_the_columns_the_code_reads() -> None:
