@@ -429,8 +429,8 @@ def test_approval_text_names_the_argument_each_tool_is_about() -> None:
     decision = Decision(action="ask", reason="tool requires approval")
     extract = plugin._approval_text("web_extract", {"url": "https://example.com/a"}, decision, "en")
     assert "https://example.com/a" in extract
-    research = plugin._approval_text("mcp__brain__research_enqueue", {"question": "q" * 400}, decision, "en")
-    assert "..." in research
+    search = plugin._approval_text("web_search", {"query": "q" * 400}, decision, "en")
+    assert "..." in search
     discard = plugin._approval_text(
         "mcp__brain__archive_discard", {"path": "invoices/2019.pdf"}, decision, "en"
     )

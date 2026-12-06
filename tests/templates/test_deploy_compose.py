@@ -47,7 +47,7 @@ VALUES: dict[str, Any] = {
     "brain_tools_extra_volumes": ["/srv/brain/archive:/srv/brain/archive"],
     "optional_secrets": ["calendar_token"],
     "instance_secrets": [],
-    "brain_tools_secrets": ["tools_token", "outbox_secret", "calendar_token"],
+    "brain_tools_secrets": ["tools_token", "calendar_token"],
     # Empty by default: a vault only needs a shared group when a second service writes it.
     "vault_group_gids": [],
     # The services an instance package adds: none unless one is installed and configured.
@@ -103,7 +103,6 @@ def test_every_service_from_the_plan_is_there(services: dict[str, Any]) -> None:
         "watchdog",
         "vault-watcher",
         "call-router",
-        "job-runner",
         "scheduler",
         "egress",
         "searxng",
@@ -124,7 +123,7 @@ def test_no_service_publishes_a_port(services: dict[str, Any]) -> None:
 
 def test_the_vault_is_read_only_everywhere_but_brain_tools(services: dict[str, Any]) -> None:
     assert f"{VAULT}:/vault" in _mounts(services["brain-tools"])
-    for name in ("hermes", "terminal", "vault-watcher", "call-router", "job-runner"):
+    for name in ("hermes", "terminal", "vault-watcher", "call-router"):
         assert f"{VAULT}:/vault:ro" in _mounts(services[name]), name
     for name, service in services.items():
         for mount in service.get("volumes", []):
@@ -204,7 +203,7 @@ def test_each_secret_goes_to_the_services_that_need_it(services: dict[str, Any])
     assert owners["calendar_token"] == ["brain-tools"]
     # Both watch the vault and both sign with the `ingest` route's secret.
     assert set(owners["webhook_ingest"]) == {"vault-watcher", "call-router"}
-    assert set(owners["webhook_research"] + owners["webhook_idea"]) == {"job-runner"}
+    assert owners["webhook_schedule"] == ["scheduler"]
     # Hermes is the last place a secret should be, and the only one it gets is the terminal key.
     assert services["hermes"]["secrets"] == ["terminal_ssh_key"]
 
@@ -216,7 +215,6 @@ def test_the_sidecars_share_the_brain_image_with_their_own_commands(services: di
         "watchdog",
         "vault-watcher",
         "call-router",
-        "job-runner",
         "scheduler",
     )
     commands = set()
@@ -394,17 +392,9 @@ def test_the_scheduler_fires_the_scheduled_tasks(services: dict[str, Any]) -> No
 
 
 def test_every_sidecar_reads_the_sidecars_config(services: dict[str, Any]) -> None:
-    for name in ("vault-watcher", "call-router", "job-runner", "scheduler"):
+    for name in ("vault-watcher", "call-router", "scheduler"):
         assert services[name]["environment"]["SIDECARS_CONFIG"] == "/etc/second-brain/sidecars.yaml", name
         assert SIDECAR_CONFIG in _mounts(services[name]), name
-
-
-def test_brain_tools_reads_the_outbox_secret(
-    services: dict[str, Any], declared_secrets: dict[str, Any]
-) -> None:
-    # The outbox endpoint checks the same secret Hermes signs its outbound hook with.
-    assert "outbox_secret" in services["brain-tools"]["secrets"]
-    assert "outbox_secret" in declared_secrets
 
 
 def test_every_secret_is_a_file_next_to_the_instance(declared_secrets: dict[str, Any]) -> None:
@@ -414,10 +404,10 @@ def test_every_secret_is_a_file_next_to_the_instance(declared_secrets: dict[str,
 
 
 def test_no_calendar_means_no_calendar_secret_anywhere() -> None:
-    values = {**VALUES, "optional_secrets": [], "brain_tools_secrets": ["tools_token", "outbox_secret"]}
+    values = {**VALUES, "optional_secrets": [], "brain_tools_secrets": ["tools_token"]}
     loaded = yaml.safe_load(render(DEPLOY / "compose.yaml.j2", values))
     assert "calendar_token" not in loaded["secrets"]
-    assert loaded["services"]["brain-tools"]["secrets"] == ["tools_token", "outbox_secret"]
+    assert loaded["services"]["brain-tools"]["secrets"] == ["tools_token"]
 
 
 def test_egress_runs_under_an_init_that_forwards_sigterm(services: dict[str, Any]) -> None:
@@ -432,7 +422,7 @@ def test_an_instance_secret_is_declared_and_mounted_on_brain_tools() -> None:
     values = {
         **VALUES,
         "instance_secrets": ["parcel_api_key"],
-        "brain_tools_secrets": ["tools_token", "outbox_secret", "calendar_token", "parcel_api_key"],
+        "brain_tools_secrets": ["tools_token", "calendar_token", "parcel_api_key"],
     }
     loaded = yaml.safe_load(render(DEPLOY / "compose.yaml.j2", values))
     assert loaded["secrets"]["parcel_api_key"] == {"file": "./secrets/parcel_api_key"}
@@ -455,7 +445,6 @@ def test_the_brain_image_comes_from_the_values() -> None:
         "watchdog",
         "vault-watcher",
         "call-router",
-        "job-runner",
         "scheduler",
     ):
         assert services[name]["image"] == "registry.example.com/team/brain:1.2.3", name
@@ -629,7 +618,6 @@ def test_every_brain_service_reaps_its_orphans(services: dict[str, Any]) -> None
         "watchdog",
         "vault-watcher",
         "call-router",
-        "job-runner",
         "scheduler",
     ):
         assert services[name].get("init") is True, name

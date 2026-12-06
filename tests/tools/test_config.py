@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,6 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-from second_brain.cli.answers import TEMPLATES
 from second_brain.core.types import Autonomy, Effect, ToolSpec
 from second_brain.tools import registry as registry_module
 from second_brain.tools.config import (
@@ -35,26 +33,6 @@ LINKS = {
     "vault_folder": "vault",
     "archive_folder": "archive",
 }
-JOB_KINDS = {
-    "research": {
-        "route": "background-research",
-        "description": "Research a question on the web.",
-        "web": True,
-    },
-    "develop_idea": {
-        "route": "background-idea",
-        "description": "Develop an idea into a note.",
-        "web": False,
-    },
-}
-
-
-def _jobs(tmp_path: Path, kinds: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A jobs section whose queue file lives under tmp_path, so the registry can create it."""
-    return {
-        "store_path": str(tmp_path / "state" / "jobs.sqlite3"),
-        "kinds": copy.deepcopy(JOB_KINDS if kinds is None else kinds),
-    }
 
 
 class FakeBackend:
@@ -109,7 +87,6 @@ def _full(vault_root: Path, tmp_path: Path) -> dict[str, Any]:
             "root": str(tmp_path / "archive"),
             "inbox_media_dir": str(tmp_path / "media"),
         },
-        "jobs": _jobs(tmp_path),
     }
 
 
@@ -139,7 +116,6 @@ def test_minimal_config_loads(vault_root: Path, tmp_path: Path) -> None:
     assert config.weather is None
     assert config.links is None
     assert config.archive is None
-    assert config.jobs is None
 
 
 def test_listen_defaults_to_loopback(vault_root: Path, tmp_path: Path) -> None:
@@ -156,11 +132,6 @@ def test_full_config_loads(vault_root: Path, tmp_path: Path) -> None:
     assert config.weather is not None and config.weather.enabled is True
     assert config.links is not None
     assert config.archive is not None
-    assert config.jobs is not None
-    assert config.jobs.store_path == tmp_path / "state" / "jobs.sqlite3"
-    assert set(config.jobs.kinds) == {"research", "develop_idea"}
-    assert config.jobs.kinds["research"].web is True
-    assert config.jobs.kinds["develop_idea"].web is False
 
 
 def test_unknown_key_is_rejected(vault_root: Path, tmp_path: Path) -> None:
@@ -271,84 +242,14 @@ def test_full_registry_has_every_group(
         "archive_categories",
         "archive_store",
         "archive_discard",
-        "research_enqueue",
-        "job_enqueue",
     }
 
 
-def test_a_jobs_section_registers_one_tool_per_effect_class(
-    vault_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_jobs_section_is_rejected(vault_root: Path, tmp_path: Path) -> None:
     payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path)
-    config = ToolsConfig.from_yaml(_write(tmp_path, payload))
-    assert _names(config, monkeypatch) == {
-        "vault_read",
-        "vault_log",
-        "vault_write",
-        "vault_move",
-        "vault_delete",
-        "vault_undo",
-        "call_transcript",
-        "research_enqueue",
-        "job_enqueue",
-    }
-
-
-def test_only_local_kinds_register_only_the_job_tool(
-    vault_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path, {"develop_idea": JOB_KINDS["develop_idea"]})
-    config = ToolsConfig.from_yaml(_write(tmp_path, payload))
-    names = _names(config, monkeypatch)
-    assert "job_enqueue" in names
-    assert "research_enqueue" not in names
-
-
-def test_only_web_kinds_register_only_the_research_tool(
-    vault_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path, {"research": JOB_KINDS["research"]})
-    config = ToolsConfig.from_yaml(_write(tmp_path, payload))
-    names = _names(config, monkeypatch)
-    assert "research_enqueue" in names
-    assert "job_enqueue" not in names
-
-
-def test_a_job_kind_must_say_whether_it_has_the_web(vault_root: Path, tmp_path: Path) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(
-        tmp_path, {"research": {"route": "background-research", "description": "Research."}}
-    )
-    with pytest.raises(ToolsConfigError, match="invalid tools config"):
+    payload["jobs"] = {"store_path": str(tmp_path / "jobs.sqlite3"), "kinds": {}}
+    with pytest.raises(ToolsConfigError):
         ToolsConfig.from_yaml(_write(tmp_path, payload))
-
-
-def test_a_jobs_section_needs_at_least_one_kind(vault_root: Path, tmp_path: Path) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path, {})
-    with pytest.raises(ToolsConfigError, match="invalid tools config"):
-        ToolsConfig.from_yaml(_write(tmp_path, payload))
-
-
-def test_an_unknown_key_in_a_job_kind_is_rejected(vault_root: Path, tmp_path: Path) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path)
-    payload["jobs"]["kinds"]["research"]["toolset"] = "everything"
-    with pytest.raises(ToolsConfigError, match="invalid tools config"):
-        ToolsConfig.from_yaml(_write(tmp_path, payload))
-
-
-def test_the_jobs_section_builds_its_queue_file(vault_root: Path, tmp_path: Path) -> None:
-    payload = _minimal(vault_root, tmp_path)
-    payload["jobs"] = _jobs(tmp_path)
-    config = ToolsConfig.from_yaml(_write(tmp_path, payload))
-    assert config.jobs is not None
-    store = config.jobs.store()
-    assert store.path == tmp_path / "state" / "jobs.sqlite3"
-    assert store.list() == []
 
 
 def test_disabled_weather_is_not_registered(
@@ -597,23 +498,6 @@ def test_the_calendar_takes_exactly_one_token_source(tmp_path: Path) -> None:
     config = load({**base["calendar"], "service_account_file": "k"})
     assert config.calendar is not None
     assert config.calendar.service_account_file is not None
-
-
-def test_the_note_folders_are_the_zones_the_vault_has(tmp_path: Path) -> None:
-    # A personal vault has no systems/incidents/decisions/runbooks: iterating the Zone enum would
-    # ask it for a folder it does not carry and refuse to start.
-    from second_brain.core.schema import load_schema
-    from second_brain.tools.config import _note_folders
-
-    vault = tmp_path / "vault"
-    shutil.copytree(TEMPLATES / "vault" / "en", vault)
-    folders = _note_folders(vault)
-
-    assert folders is not None
-    schema = load_schema(vault)
-    assert set(folders) <= set(schema.zones.values())
-    for absent in ("systems", "incidents", "decisions", "runbooks"):
-        assert absent not in folders
 
 
 def test_a_remote_section_builds_a_vault_remote(vault_root: Path, tmp_path: Path) -> None:

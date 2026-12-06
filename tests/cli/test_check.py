@@ -394,27 +394,19 @@ def test_a_disabled_plugin_fails(instance: Path) -> None:
     assert "brain-guard" in reason
 
 
-def test_a_research_route_that_can_reach_the_vault_fails(instance: Path) -> None:
-    _edit_text(
-        instance / HERMES_CONFIG,
-        "          toolsets: [web, no_mcp]",
-        "          toolsets: [web, no_mcp, file, brain]",
-    )
-    status, reason = _status(instance, "hermes.research-routes")
-    assert status == FAIL
-    assert "background-research" in reason
-    assert "file" in reason
+def test_no_webhook_route_reaches_the_web(instance: Path) -> None:
+    status, _ = _status(instance, "hermes.routes-no-web")
+    assert status == PASS
 
 
-def test_a_research_route_without_no_mcp_fails(instance: Path) -> None:
-    _edit_text(
+def test_a_webhook_route_with_the_web_fails(instance: Path) -> None:
+    _edit_yaml(
         instance / HERMES_CONFIG,
-        "          toolsets: [web, no_mcp]",
-        "          toolsets: [web]",
+        lambda data: data["platforms"]["webhook"]["extra"]["routes"]["ingest"]["toolsets"].append("web"),
     )
-    status, reason = _status(instance, "hermes.research-routes")
+    status, reason = _status(instance, "hermes.routes-no-web")
     assert status == FAIL
-    assert "no_mcp" in reason
+    assert "ingest" in reason
 
 
 # --- the guard table and squid --------------------------------------------------------------
@@ -616,11 +608,11 @@ def test_a_route_removed_from_hermes_fails(instance: Path) -> None:
 
 
 def test_a_route_whose_secret_file_is_missing_fails(instance: Path) -> None:
-    (instance / "secrets" / "webhook_idea").unlink()
+    (instance / "secrets" / "webhook_ingest").unlink()
     status, reason = _status(instance, "sidecar_routes")
     assert status == FAIL
-    assert "background-idea" in reason
-    assert "webhook_idea" in reason
+    assert "ingest points at" in reason
+    assert "webhook_ingest" in reason
 
 
 def test_a_team_domain_fails(instance: Path) -> None:
@@ -690,12 +682,12 @@ def test_only_the_digest_may_deliver(instance: Path) -> None:
 def test_a_scheduled_route_outside_the_known_ones_fails(instance: Path) -> None:
     def mutate(data: dict) -> None:
         entries = data["scheduler"]["schedule"]["entries"]
-        entries.append({"name": "research", "route": "background-research", "at": "09:00"})
+        entries.append({"name": "ingest", "route": "ingest", "at": "09:00"})
 
     _edit_yaml(instance / "config/sidecars.yaml", mutate)
     status, reason = _status(instance, "scheduled_routes")
     assert status == FAIL
-    assert "background-research is not one of" in reason
+    assert "ingest is not one of" in reason
 
 
 def test_the_placeholders_check_never_reads_the_secrets(instance: Path) -> None:

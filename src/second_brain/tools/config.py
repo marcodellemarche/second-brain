@@ -15,11 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from second_brain.core.location import current_timezone
-from second_brain.core.schema import SchemaError, load_schema
-from second_brain.core.types import Zone
 from second_brain.tools.archive import ArchiveConfig, archive_tools
 from second_brain.tools.calendar import (
     SERVICE_ACCOUNT_HOSTS,
@@ -31,11 +29,9 @@ from second_brain.tools.calendar import (
 )
 from second_brain.tools.calls import HandoffConfig, call_tools
 from second_brain.tools.core_vault import vault_tools
-from second_brain.tools.jobs import JobKind, JobStore, job_tools
 from second_brain.tools.links import LinkConfig, link_tools
 from second_brain.tools.memory_export import MemoryExportConfig
 from second_brain.tools.notify import NotifyConfig, notify_tools
-from second_brain.tools.outbox import OutboxConfig
 from second_brain.tools.registry import ExtensionError, ExtensionSettings, Registry, Tool
 from second_brain.tools.remote import RemoteConfig
 from second_brain.tools.staging import StagingConfig
@@ -45,10 +41,6 @@ from second_brain.tools.weather import weather_tools
 log = logging.getLogger(__name__)
 
 CONFIG_ENV = "BRAIN_TOOLS_CONFIG"
-
-# Zones a result note never goes into: raw is someone else's words verbatim, the other three are
-# ours or out of the way.
-_NOTE_EXCLUDED_ZONES = (Zone.RAW, Zone.BRAIN, Zone.META, Zone.ARCHIVE)
 
 # A field whose name ends in one of these holds a secret value, so it may only be a path to a file.
 # Instance sections name their secrets after the service (`parcel_api_key`), so the match is on the
@@ -100,31 +92,6 @@ class CalendarToolsConfig(BaseModel):
         )
 
 
-class JobsConfig(BaseModel):
-    """The background job section: the queue file and the kinds this brain can queue.
-
-    A kind says whether its webhook route can reach the web, which decides whether enqueueing it
-    is an internal call or an external one. A kind whose route is not listed here cannot be
-    queued at all, so the model cannot invent a route.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    store_path: Path
-    kinds: dict[str, JobKind] = Field(min_length=1)
-
-    @field_validator("kinds")
-    @classmethod
-    def _check_kinds(cls, value: dict[str, JobKind]) -> dict[str, JobKind]:
-        for name in value:
-            if not name or name != name.strip() or len(name) > 64:
-                raise ValueError(f"not a job kind name: {name!r}")
-        return value
-
-    def store(self) -> JobStore:
-        return JobStore(self.store_path)
-
-
 class Listen(BaseModel):
     """Where the server listens, written in the file as one `host:port` string."""
 
@@ -158,9 +125,7 @@ class ToolsConfig(BaseModel):
     weather: WeatherConfig | None = None
     links: LinkConfig | None = None
     archive: ArchiveConfig | None = None
-    jobs: JobsConfig | None = None
     notify: NotifyConfig | None = None
-    outbox: OutboxConfig | None = None
     # The folder the owner moves candidates from another brain into. Absent, nothing is imported.
     staging: StagingConfig | None = None
     # The folder a call handed to the team brain is written into. Absent, there is no team_handoff.
@@ -300,23 +265,9 @@ def _optional_tools(config: ToolsConfig, backend: CalendarBackend | None) -> lis
         tools.extend(link_tools(config.links))
     if config.archive is not None:
         tools.extend(archive_tools(config.archive))
-    if config.jobs is not None:
-        tools.extend(job_tools(config.jobs.store(), config.jobs.kinds, _note_folders(config.vault.root)))
     if config.notify is not None:
         tools.extend(notify_tools(config.notify, config.vault.root))
     return tools
-
-
-def _note_folders(root: Path) -> list[str] | None:
-    """The vault folders a job result note may live in, or None when the schema does not load."""
-    try:
-        schema = load_schema(root)
-    except SchemaError as exc:
-        log.warning("no vault schema, job note_path is not checked against the zones: %s", exc)
-        return None
-    # Only the zones this vault actually has: the team zones are optional, so iterating the enum
-    # asks a personal vault for a folder it does not carry.
-    return sorted(schema.folder(zone) for zone in schema.zones if zone not in _NOTE_EXCLUDED_ZONES)
 
 
 def _calendar_backend(config: ToolsConfig) -> CalendarBackend:

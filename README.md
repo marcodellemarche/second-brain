@@ -28,7 +28,7 @@ The project is built around one assumption: sooner or later a prompt injection w
 - Write a thought, forward a message, send a voice note or a photo of a document: it lands in the vault inbox with its source, and the nightly triage files it in the right page.
 - A recorded call dropped in the inbox is split into a summary, the raw transcript (kept untrusted) and the commitments it contains, which become calendar reminders.
 - A morning digest with weather, calendar, what is due and what the brain did overnight (with undo hints), and a brief before meetings with other people.
-- Research questions, ideas to develop and open questions found in the vault go to a job queue and come back as notes.
+- Research, ideas to develop and open questions found in the vault are worked in the chat and saved as notes.
 - A nightly lint pass finds orphans, broken links, frontmatter outside the schema and contradictions.
 - Every write the brain makes is a git commit in the vault, and `vault_undo` reverts it.
 - One install per brain: a personal one, a team one. Each instance repo adds its own tools and skills through a small extension API.
@@ -43,7 +43,7 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
    │  MCP (HTTP, bearer token, internal network)
    ▼
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
-sidecars ── vault watcher, call router, job runner, scheduler ─► Hermes webhooks (HMAC)
+sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── holds the model API key, refuses requests when brain_guard is not loaded
 watchdog ── tells the gate whether the brain_guard heartbeat is fresh; holds no Docker socket
 ```
@@ -120,7 +120,7 @@ src/second_brain/
   core/               config, vault schema, shared types
   guard/              Hermes plugin (brain_guard): policy engine, session state, budget, audit
   tools/              MCP server (brain_tools): registry, core tools, vault ops, secret scanner
-  sidecars/           vault watcher, call router, job runner, scheduler
+  sidecars/           vault watcher, call router, scheduler
   gate/               model gate and watchdog
   cli/                `sb`: init an instance, check a deployment, verify a vault repo
 templates/            vault (en, it, en-team), hardened Hermes config, compose and egress proxy

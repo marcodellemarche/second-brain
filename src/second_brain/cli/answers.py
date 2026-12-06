@@ -294,7 +294,6 @@ class ToolsAnswers(BaseModel):
     weather: bool = False
     links: LinksAnswers | None = None
     archive: ArchiveAnswers | None = None
-    jobs: bool = False
     notify: NotifyAnswers | None = None
     # Entry point name to that instance package's settings. Free-form, but the same rule as the
     # tools config applies: a secret is a file, never a value in here.
@@ -374,14 +373,6 @@ class LanEgressAnswers(BaseModel):
         return value
 
 
-class JobKindAnswers(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    route: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
-    description: str = Field(min_length=1, max_length=200)
-    web: bool = Field(description="True when the route can reach the web. There is no default.")
-
-
 class StackLimitsAnswers(BaseModel):
     """A ceiling for every container of the instance, enforced by the kernel through a slice.
 
@@ -433,7 +424,6 @@ class Answers(BaseModel):
     )
     stack_limits: StackLimitsAnswers | None = None
     tools: ToolsAnswers = Field(default_factory=ToolsAnswers)
-    job_kinds: dict[str, JobKindAnswers] = Field(default_factory=dict)
     # Read-only host folders for instance tools: the vault, the data dir and the secrets are the
     # brain's own, and a tool that writes belongs in the core.
     brain_tools_mounts: list[MountAnswers] = Field(default_factory=list)
@@ -459,6 +449,19 @@ class Answers(BaseModel):
     memory_export: MemoryExportAnswers | None = None
     # Allowlisted hosts that resolve to the local network, each at the one address it may have.
     egress_lan: list[LanEgressAnswers] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_background_jobs(cls, raw: Any) -> Any:
+        if not isinstance(raw, dict):
+            return raw
+        tools = raw.get("tools")
+        if "job_kinds" in raw or (isinstance(tools, dict) and "jobs" in tools):
+            raise ValueError(
+                "there are no background jobs: delete `job_kinds` and `tools.jobs` from the answers "
+                "file, research runs in the chat with web_search"
+            )
+        return raw
 
     @field_validator("instance_skills_dir")
     @classmethod
@@ -510,18 +513,6 @@ class Answers(BaseModel):
             )
         if self.tools.archive is not None and self.archive_dir is None:
             raise ValueError("tools.archive needs archive_dir")
-        if self.tools.jobs and not self.job_kinds:
-            raise ValueError("tools.jobs needs at least one job kind")
-        if self.job_kinds and not self.tools.jobs:
-            raise ValueError("job_kinds are set but tools.jobs is false")
-        if self.tools.jobs and all(kind.web for kind in self.job_kinds.values()):
-            raise ValueError(
-                "the research follow-up needs a job kind with web: false to write its note; "
-                "every kind here can reach the web"
-            )
-        for name in self.job_kinds:
-            if not name or name != name.strip() or len(name) > 64:
-                raise ValueError(f"not a job kind name: {name!r}")
         return self
 
     @classmethod

@@ -71,7 +71,7 @@ approvals:
   destructive_slash_confirm: true
   mcp_reload_confirm: true
 
-# The model never schedules work. Jobs come from brain_tools' queue, run by our own sidecar.
+# The model never schedules work: the scheduler sidecar fires the scheduled tasks.
 cron:
   allow_agent_scheduling: false
 
@@ -125,17 +125,7 @@ plugins:
   auto_apply: false
   hook_callback_timeout: 30
   auto_update_check_hours: 0
-# Outbound hooks: the reply of a research run comes back to brain_tools this way, because a webhook
-# route has no vault to write to. `post_llm_call` is the event that carries a finished turn's
-# `assistant_response`; `matcher` is ignored on that event (it only applies to the tool-call
-# events), so the receiver checks the payload itself and keeps only the research routes.
-hooks:
-  outbound:
-    - name: research-outbox
-      url: "{{ brain_tools_outbox_url }}"
-      events: [post_llm_call]
-      secret_env: HERMES_OUTBOX_SECRET
-      timeout: 10
+hooks: {}
 hooks_auto_accept: false
 quick_commands: {}
 
@@ -240,7 +230,7 @@ platforms:
       name: "{{ owner_name }}"
 {% endif %}
   # Signed webhook routes for our sidecars. Each route has its own secret and its own toolsets:
-  # `toolsets` per route is the only place a background run's reach is decided, and the model
+  # `toolsets` per route is the only place a webhook run's reach is decided, and the model
   # cannot create or edit a route.
   webhook:
     enabled: true
@@ -256,10 +246,10 @@ platforms:
       group_allow_admin_from: ["{{ owner_id }}"]
       user_allowed_commands: []
       group_user_allowed_commands: []
-      # The route's reply stays at the default `deliver: log`: a job writes its result note through
+      # The route's reply stays at the default `deliver: log`: a run writes its note through
       # brain_tools, so nothing is pushed to a chat from here. A route prompt is rendered from the
-      # JSON body the sidecar signs (`{kind}` and `{path}` for vault events, `{title}` and
-      # `{question}` for a job, `{task}`, `{due}` and `{weekday}` for a scheduled task). Hermes
+      # JSON body the sidecar signs (`{kind}` and `{path}` for vault events, `{task}`, `{due}` and
+      # `{weekday}` for a scheduled task). Hermes
       # leaves a field the body lacks as a literal `{name}`, so the ingest route, shared by events
       # with different fields, takes the whole small body with `{__raw__}` instead.
       routes:
@@ -267,18 +257,6 @@ platforms:
         ingest:
           secret: "${WEBHOOK_SECRET_INGEST}"
           prompt: "{kind}: {path}\n\n{__raw__}"
-          toolsets: [file, skills, brain]
-        # Job kinds. A research route sees the web and nothing else: no vault, no brain_tools,
-        # so the question it was given is all it has. `no_mcp` is required, not decorative: a route
-        # list that names no MCP server inherits every globally enabled one, so without it this
-        # route would get brain_tools back. A vault route is the opposite and names `brain`.
-        background-research:
-          secret: "${WEBHOOK_SECRET_RESEARCH}"
-          prompt: "Background research job {job_id}. {title}\n\n{question}"
-          toolsets: [web, no_mcp]
-        background-idea:
-          secret: "${WEBHOOK_SECRET_IDEA}"
-          prompt: "Background job {job_id}. {title}\n\n{question}"
           toolsets: [file, skills, brain]
         # The scheduler fires these at their local times, because Hermes cron is off. Each one
         # keeps `mirror_to_session` off: a mirrored delivery is written into the chat as a user
@@ -321,9 +299,9 @@ platforms:
 thread_sessions_per_user: true
 {% endif %}
 
-# The model does not delegate either: `delegation` is not in any list below, so a background run
-# is always a separate signed run with its own toolsets, never a child of the conversation. The
-# webhook default has no `web`: a route reaches the internet only when its own `toolsets` say so.
+# The model does not delegate either: `delegation` is not in any list below, so a webhook run is
+# always a separate signed run with its own toolsets, never a child of the conversation. No
+# webhook route has `web`.
 platform_toolsets:
 {% if is_slack %}
   slack: [file, web, vision, memory, skills, todo, brain]

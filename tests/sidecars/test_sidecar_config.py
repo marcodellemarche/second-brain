@@ -21,7 +21,6 @@ webhook_base_url: {BASE_URL}/
 route_secrets:
   ingest: /run/secrets/ingest
   digest: /run/secrets/digest
-  research: /run/secrets/research
 vault_watcher:
   route: ingest
   quiet_seconds: 30
@@ -37,16 +36,6 @@ call_router:
       - example.invalid
     team_min_participants: 3
   poll_seconds: 15
-job_runner:
-  jobs:
-    store_path: /state/jobs.db
-    kinds:
-      research:
-        route: research
-        description: Look something up.
-        web: true
-  max_concurrent: 2
-  dispatch_timeout: 1800
 scheduler:
   schedule:
     timezone: Europe/Rome
@@ -98,8 +87,6 @@ def test_full_config_loads(tmp_path: Path) -> None:
     assert config.call_router is not None
     assert config.call_router.watch_dir == "calls"
     assert config.call_router.rules.team_domains == ["example.invalid"]
-    assert config.job_runner is not None
-    assert config.job_runner.routes() == {"research"}
     assert config.scheduler is not None
     assert config.scheduler.schedule.entries[0].route == "digest"
 
@@ -115,13 +102,19 @@ def test_defaults_of_a_section(tmp_path: Path) -> None:
     assert section.poll_seconds == 5
 
 
-@pytest.mark.parametrize("section", ["vault_watcher", "call_router", "job_runner", "scheduler"])
+@pytest.mark.parametrize("section", ["vault_watcher", "call_router", "scheduler"])
 def test_each_section_is_optional(tmp_path: Path, section: str) -> None:
     config = SidecarsConfig.from_yaml(minimal_config(tmp_path))
 
     assert getattr(config, section) is None
     with pytest.raises(SidecarsConfigError, match=section):
         config.require(section)
+
+
+def test_a_job_runner_section_is_refused(tmp_path: Path) -> None:
+    path = minimal_config(tmp_path, "job_runner: {}\n")
+    with pytest.raises(SidecarsConfigError, match="job_runner"):
+        SidecarsConfig.from_yaml(path)
 
 
 def test_no_sections_at_all_is_valid(tmp_path: Path) -> None:
@@ -140,24 +133,6 @@ def test_watcher_route_without_secret_is_refused(tmp_path: Path) -> None:
 def test_router_route_without_secret_is_refused(tmp_path: Path) -> None:
     (tmp_path / "calls").mkdir()
     path = minimal_config(tmp_path, "call_router:\n  route: missing\n  watch_dir: calls\n")
-    with pytest.raises(SidecarsConfigError, match="missing"):
-        SidecarsConfig.from_yaml(path)
-
-
-def test_job_kind_route_without_secret_is_refused(tmp_path: Path) -> None:
-    path = minimal_config(
-        tmp_path,
-        f"""
-job_runner:
-  jobs:
-    store_path: {tmp_path / "jobs.db"}
-    kinds:
-      research:
-        route: missing
-        description: Look something up.
-        web: true
-""",
-    )
     with pytest.raises(SidecarsConfigError, match="missing"):
         SidecarsConfig.from_yaml(path)
 
@@ -311,11 +286,11 @@ def test_sender_for_an_unknown_route_is_a_config_error(tmp_path: Path) -> None:
 def test_require_names_the_missing_section(tmp_path: Path) -> None:
     config = SidecarsConfig.from_yaml(minimal_config(tmp_path))
 
-    with pytest.raises(SidecarsConfigError, match="has no job_runner section"):
-        config.require("job_runner")
+    with pytest.raises(SidecarsConfigError, match="has no scheduler section"):
+        config.require("scheduler")
 
 
-@pytest.mark.parametrize("name", ["vault_watcher", "call_router", "job_runner", "scheduler"])
+@pytest.mark.parametrize("name", ["vault_watcher", "call_router", "scheduler"])
 def test_every_sidecar_module_has_an_entry_point(name: str) -> None:
     module = importlib.import_module(f"second_brain.sidecars.{name}")
 

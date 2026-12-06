@@ -57,7 +57,6 @@ VISION_TOOL = "vision_analyze"
 # The argument that says what a call is about, per tool. Anything else falls back to the preview.
 APPROVAL_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "web_search": ("query",),
-    "research_enqueue": ("question",),
     "memory": ("content", "new_text"),
     "archive_discard": ("path",),
     "notify": ("text",),
@@ -74,7 +73,6 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "attendees": "Invitati: {value}",
         "web_search": "Ricerca sul web: {value}",
         "web_extract": "Lettura di questa pagina: {value}",
-        "research_enqueue": "Ricerca in background su: {value}",
         "memory": "Mi segno in memoria: {value}",
         "archive_discard": "Sposto nell'archivio degli scarti: {value}",
         "notify": "Messaggio che ti mando: {value}",
@@ -90,7 +88,6 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "attendees": "Attendees: {value}",
         "web_search": "Web search for: {value}",
         "web_extract": "Reading this page: {value}",
-        "research_enqueue": "Background research on: {value}",
         "memory": "I will remember: {value}",
         "archive_discard": "Moving to the discard folder: {value}",
         "notify": "Message I will send you: {value}",

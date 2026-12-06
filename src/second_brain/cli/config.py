@@ -32,13 +32,10 @@ from second_brain.cli.locales import render_locale
 from second_brain.cli.render import render_template
 from second_brain.cli.secrets import (
     CALENDAR_TOKEN,
-    OUTBOX_SECRET,
     SEARXNG_KEY,
     TOOLS_TOKEN,
     VAULT_REMOTE_TOKEN,
-    WEBHOOK_IDEA,
     WEBHOOK_INGEST,
-    WEBHOOK_RESEARCH,
     WEBHOOK_SCHEDULE,
 )
 from second_brain.core.schema import VaultSchema, load_schema
@@ -47,7 +44,6 @@ from second_brain.guard.config import GuardConfig, ReviewerConfig
 from second_brain.sidecars.call_router import RouterConfig
 from second_brain.sidecars.config import (
     CallRouterSection,
-    JobRunnerSection,
     SchedulerSection,
     SidecarsConfig,
     VaultWatcherSection,
@@ -59,17 +55,14 @@ from second_brain.tools.archive import ATTACHMENT_INBOX
 from second_brain.tools.calls import HANDOFF_PATH, HandoffConfig
 from second_brain.tools.config import (
     CalendarToolsConfig,
-    JobsConfig,
     Listen,
     ToolsConfig,
     WeatherConfig,
     build_registry,
 )
 from second_brain.tools.export import export_guard_classes
-from second_brain.tools.jobs import JobKind
 from second_brain.tools.memory_export import SOURCE_DIR as MEMORY_SOURCE_DIR
 from second_brain.tools.memory_export import MemoryExportConfig
-from second_brain.tools.outbox import OutboxConfig
 from second_brain.tools.registry import ExtensionError, Registry
 from second_brain.tools.remote import RemoteConfig
 from second_brain.tools.staging import StagingConfig
@@ -112,37 +105,6 @@ SEARXNG_UPSTREAM_HOSTS: tuple[str, ...] = (
 def vault_schema(language: str) -> VaultSchema:
     """The zone map of the vault template this instance is scaffolded from."""
     return load_schema(TEMPLATES / "vault" / language)
-
-
-def jobs_config(answers: Answers) -> JobsConfig | None:
-    """The job kinds this brain can queue, or None when jobs are off."""
-    if not answers.tools.jobs:
-        return None
-    return JobsConfig(
-        store_path=DATA_IN_CONTAINER / "jobs.sqlite3",
-        kinds={
-            name: JobKind(route=kind.route, description=kind.description, web=kind.web)
-            for name, kind in answers.job_kinds.items()
-        },
-    )
-
-
-def outbox_config(answers: Answers) -> OutboxConfig | None:
-    """Where a research run's reply lands, and the vault kind that writes the final note.
-
-    A web run cannot write its result anywhere, so a brain whose kinds can all reach the web has
-    nothing to hand it back to: `Answers` refuses that case, and there is no outbox here.
-    """
-    if not answers.tools.jobs:
-        return None
-    followup = next((name for name in sorted(answers.job_kinds) if not answers.job_kinds[name].web), None)
-    if followup is None:
-        return None
-    return OutboxConfig(
-        dir=DATA_IN_CONTAINER / "outbox",
-        secret_file=SECRETS_IN_CONTAINER / OUTBOX_SECRET,
-        research_followup_kind=followup,
-    )
 
 
 def staging_config(answers: Answers) -> StagingConfig | None:
@@ -224,9 +186,7 @@ def tools_config(answers: Answers) -> ToolsConfig:
         weather=WeatherConfig(enabled=True) if tools.weather else None,
         links=answers.link_config(),
         archive=answers.archive_config,
-        jobs=jobs_config(answers),
         notify=answers.notify_config(DATA_IN_CONTAINER),
-        outbox=outbox_config(answers),
         staging=staging_config(answers),
         handoff=handoff_config(answers),
         remote=remote_config(answers),
@@ -239,8 +199,8 @@ def tools_config(answers: Answers) -> ToolsConfig:
 def export_registry(config: ToolsConfig) -> Registry:
     """The registry to export the guard table from, built without touching the real paths.
 
-    The tools' specs are what the guard needs, but building the registry also opens the job and
-    notification stores and a `Vault`, which want `/vault` and `/data` to exist. On the host they
+    The tools' specs are what the guard needs, but building the registry also opens the
+    notification store and a `Vault`, which want `/vault` and `/data` to exist. On the host they
     do not, so the paths are redirected into a throwaway directory: the specs are the same ones
     the containers will serve.
 
@@ -259,9 +219,6 @@ def export_registry(config: ToolsConfig) -> Registry:
         redirected = config.model_copy(
             update={
                 "vault": config.vault.model_copy(update={"root": vault_root}),
-                "jobs": config.jobs.model_copy(update={"store_path": data / "jobs.sqlite3"})
-                if config.jobs is not None
-                else None,
                 "notify": config.notify.model_copy(update={"store_path": data / "notifications.sqlite3"})
                 if config.notify is not None
                 else None,
@@ -340,16 +297,12 @@ def sidecars_config(answers: Answers) -> SidecarsConfig:
     report it, so the vault watcher ignores that folder: one call, one event.
     """
     route_secrets: dict[str, Path] = {INGEST_ROUTE: SECRETS_IN_CONTAINER / WEBHOOK_INGEST}
-    for kind in answers.job_kinds.values():
-        secret = WEBHOOK_RESEARCH if kind.web else WEBHOOK_IDEA
-        route_secrets[kind.route] = SECRETS_IN_CONTAINER / secret
     for route in SCHEDULE_ROUTES.values():
         route_secrets[route] = SECRETS_IN_CONTAINER / WEBHOOK_SCHEDULE
     for skill in answers.schedule.skills:
         route_secrets[scheduled_skill_route(skill)] = SECRETS_IN_CONTAINER / WEBHOOK_SCHEDULE
 
     calls = answers.calls
-    jobs = jobs_config(answers)
     return SidecarsConfig(
         vault_dir=VAULT_IN_CONTAINER,
         webhook_base_url=HERMES_WEBHOOK_BASE_URL,
@@ -363,7 +316,6 @@ def sidecars_config(answers: Answers) -> SidecarsConfig:
                 team_markers=calls.team_markers,
             ),
         ),
-        job_runner=JobRunnerSection(jobs=jobs) if jobs is not None else None,
         scheduler=SchedulerSection(
             schedule=ScheduleConfig(
                 timezone=answers.timezone,
@@ -650,11 +602,10 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "brain_tools_extra_volumes": brain_tools_extra_volumes(answers),
         "optional_secrets": optional_secrets(answers),
         "instance_secrets": instance_secrets(answers, registry, sidecars),
-        "brain_tools_secrets": ["tools_token", "outbox_secret", *all_secrets(answers, registry)],
+        "brain_tools_secrets": ["tools_token", *all_secrets(answers, registry)],
         "skills_dir": "/data/skills",
         "terminal_ssh_key": str(SECRETS_IN_CONTAINER / "terminal_ssh_key"),
         "brain_tools_url": "http://brain-tools:8765/mcp",
-        "brain_tools_outbox_url": "http://brain-tools:8765/outbox",
         "egress_proxy_url": "http://egress:3128",
         "owner_telegram_id": answers.owner_id,
         # The owner's id on whichever platform this brain answers on: the webhook routes and the

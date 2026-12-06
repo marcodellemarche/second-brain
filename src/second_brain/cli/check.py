@@ -217,7 +217,7 @@ def static_checks(instance: Path) -> list[CheckResult]:
             ("hermes.terminal", partial(_terminal_check, ctx)),
             ("hermes.owner", partial(_owner_check, ctx)),
             ("hermes.plugin", partial(_plugin_check, ctx)),
-            ("hermes.research-routes", partial(_research_routes_check, ctx)),
+            ("hermes.routes-no-web", partial(_routes_web_check, ctx)),
             ("sidecars_config", partial(_sidecars_config_check, ctx)),
             ("sidecar_routes", partial(_sidecar_routes_check, ctx)),
             ("team_domains", partial(_team_domains_check, ctx)),
@@ -686,36 +686,20 @@ def _plugin_check(ctx: _Instance) -> CheckResult:
     return _pass(name, "the brain-guard plugin is enabled")
 
 
-def _research_routes_check(ctx: _Instance) -> CheckResult:
-    name = "hermes.research-routes"
-    if ctx.tools is None:
-        return _fail(name, ctx.tools_error or "the tools config is not readable")
-    routes = (
-        sorted({kind.route for kind in ctx.tools.jobs.kinds.values() if kind.web})
-        if ctx.tools.jobs is not None
-        else []
-    )
-    if not routes:
-        return _pass(name, "no job kind reaches the web, so no research route to check")
+def _routes_web_check(ctx: _Instance) -> CheckResult:
+    name = "hermes.routes-no-web"
     hermes, error = _hermes(ctx, name)
     if error is not None:
         return error
-    configured = _webhook_routes(hermes)
-    problems: list[str] = []
-    for route in routes:
-        block = configured.get(route)
-        if not isinstance(block, dict):
-            problems.append(f"{route} is not a webhook route")
-            continue
-        toolsets = [str(toolset) for toolset in block.get("toolsets") or []]
-        reach = sorted(set(toolsets) & {"file", "brain"})
-        if reach:
-            problems.append(f"{route} has {', '.join(reach)}")
-        if "no_mcp" not in toolsets:
-            problems.append(f"{route} does not say no_mcp, so it inherits every MCP server")
-    if problems:
-        return _fail(name, "; ".join(problems))
-    return _pass(name, f"{', '.join(routes)}: the web, and no vault or brain_tools")
+    routes = _webhook_routes(hermes)
+    reach = sorted(
+        route
+        for route, block in routes.items()
+        if not isinstance(block, dict) or "web" in [str(toolset) for toolset in block.get("toolsets") or []]
+    )
+    if reach:
+        return _fail(name, f"{', '.join(reach)} can reach the web: a webhook run has no one to ask")
+    return _pass(name, f"none of the {len(routes)} webhook routes reaches the web")
 
 
 def _skill_route(route: str, block: Any) -> bool:
@@ -744,7 +728,7 @@ def _sidecars_config_check(ctx: _Instance) -> CheckResult:
         return _fail(name, ctx.sidecars_error or "the sidecars config is not readable")
     sections = [
         section
-        for section in ("vault_watcher", "call_router", "job_runner", "scheduler")
+        for section in ("vault_watcher", "call_router", "scheduler")
         if getattr(ctx.sidecars, section) is not None
     ]
     return _pass(name, f"config/sidecars.yaml loads: {', '.join(sections)}")

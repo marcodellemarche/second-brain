@@ -37,7 +37,7 @@ Egress filtering. Every outbound request from Hermes goes through the proxy, who
 
 No shell. The `terminal` toolset is disabled, and brain_guard classifies `terminal`, `process_manage` and `execute_code` as `never`, so a toolset that comes back still runs nothing. The file tools run their commands on the terminal backend, which is a separate container on its own internal network, read-only with a tmpfs workspace and capped cpu, memory and pids: a file tool runs where there is no network and no secret.
 
-Per-route toolsets. Every webhook route declares its own toolsets in the read-only Hermes config, which is the only per-run tool restriction Hermes has and one the model cannot edit. A research route is `[web, no_mcp]`, so it has no vault and no brain_tools and cannot write its result anywhere. A vault route has `[file, skills, brain]` and no web, so a job cannot send what it reads anywhere.
+Per-route toolsets. Every webhook route declares its own toolsets in the read-only Hermes config, which is the only per-run tool restriction Hermes has and one the model cannot edit. Every route has `[file, skills, brain]` and no web, so a webhook run cannot send what it reads anywhere.
 
 Capability removal. There is no tool that sends mail or messages to third parties, and the disabled toolsets take out the shell, code execution, model-created cron, connectors, browser and the rest. A capability that does not exist cannot be misused.
 

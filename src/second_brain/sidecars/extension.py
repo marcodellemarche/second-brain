@@ -35,7 +35,6 @@ PRODUCT_SERVICES = frozenset(
         "watchdog",
         "vault-watcher",
         "call-router",
-        "job-runner",
         "scheduler",
         "egress",
         "searxng",

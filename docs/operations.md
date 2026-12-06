@@ -34,7 +34,7 @@ The order matters: the static checks pass before anything starts, and the live c
 | `hermes.terminal` | The terminal does not run in its own container over ssh. |
 | `hermes.owner` | Someone other than the owner is allowed, or the owner is not admin. |
 | `hermes.plugin` | The brain-guard plugin is not enabled. |
-| `hermes.research-routes` | A research route has MCP or lacks web. |
+| `hermes.routes-no-web` | A webhook route can reach the web. |
 | `sidecars_config` | `config/sidecars.yaml` does not load. |
 | `sidecar_routes` | A sidecar route is missing in Hermes, or its secret file is missing. |
 | `team_domains` | Team domains are set in a `personal` brain, where a team call has nowhere to go. |
@@ -57,7 +57,7 @@ The live checks are the ones that catch a config that looks right and behaves wr
 
 ## Secrets
 
-Internal secrets are the MCP token, the webhook HMAC secrets, the outbox secret and the SearXNG key. `sb init` generates them. Hermes receives them through its managed env file, `secrets/hermes.env`, mounted read-only.
+Internal secrets are the MCP token, the webhook HMAC secrets and the SearXNG key. `sb init` generates them. Hermes receives them through its managed env file, `secrets/hermes.env`, mounted read-only.
 
 Do not regenerate them to start clean. A new MCP token or webhook secret invalidates the running Hermes until it is re-rendered and restarted, so the brain is broken in between and the failure looks like a plugin problem.
 
@@ -73,7 +73,7 @@ Back up the vault, the archive directory and the `data` volume.
 
 The vault is a git repository. Every brain write and every undo is a commit, and human edits are committed as `human`. It also syncs through the file sync you already use, which is not a backup: take one anyway.
 
-The `data` volume holds the job queue, the notification counters, the outbox and the scheduler state. Losing it loses queued work and the digest state.
+The `data` volume holds the notification counters, the archive staging area and the scheduler state. Losing it loses the digest state.
 
 The archive directory holds the original documents. It is append-only, so a backup is cheap and a restore is a copy back.
 

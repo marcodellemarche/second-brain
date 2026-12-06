@@ -28,20 +28,9 @@ tools:
     archive_folder: Archive
   archive:
     discard_dir: _discard
-  jobs: true
   notify:
     initiative_path: _brain/initiative.md
     default_daily: 6
-
-job_kinds:
-  research:
-    route: background-research
-    description: Search the web for an answer and write it into the vault.
-    web: true
-  idea:
-    route: background-idea
-    description: Develop an idea from what the vault already knows.
-    web: false
 
 # Local times the scheduler fires at, on every weekday. HH:MM, 24 hours.
 schedule:

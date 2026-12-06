@@ -41,7 +41,6 @@ from second_brain.cli.secrets import (
     CALENDAR_TOKEN,
     HERMES_ENV,
     MODEL_API_KEY,
-    OUTBOX_SECRET,
     SECRETS_DIR,
     TERMINAL_HOST_KEY,
     TERMINAL_HOST_PUBKEY,
@@ -49,9 +48,7 @@ from second_brain.cli.secrets import (
     TERMINAL_SSH_PUBKEY,
     TOOLS_TOKEN,
     VAULT_REMOTE_TOKEN,
-    WEBHOOK_IDEA,
     WEBHOOK_INGEST,
-    WEBHOOK_RESEARCH,
     WEBHOOK_SCHEDULE,
     SecretUnreadable,
     plan,
@@ -332,8 +329,7 @@ def _owners_script(answers: Answers, credentials: dict[str, str]) -> str:
     the operator is unreadable in the container however correct its mode is. The script is
     regenerated on every run, so it always lists the files this instance has.
     """
-    brain_secrets = [TOOLS_TOKEN, MODEL_API_KEY, OUTBOX_SECRET]
-    brain_secrets += [WEBHOOK_INGEST, WEBHOOK_RESEARCH, WEBHOOK_IDEA, WEBHOOK_SCHEDULE]
+    brain_secrets = [TOOLS_TOKEN, MODEL_API_KEY, WEBHOOK_INGEST, WEBHOOK_SCHEDULE]
     if answers.tools.calendar is not None:
         brain_secrets.append(CALENDAR_TOKEN)
     if answers.vault_remote is not None:

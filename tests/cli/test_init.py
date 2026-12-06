@@ -34,10 +34,7 @@ SAMPLE = Path(__file__).with_name("answers.sample.yaml")
 GENERATED = (
     "tools_token",
     "webhook_ingest",
-    "webhook_research",
-    "webhook_idea",
     "webhook_schedule",
-    "outbox_secret",
     "searxng_key",
 )
 
@@ -194,7 +191,6 @@ def test_guard_config_has_every_enabled_tool(instance: Path) -> None:
         "weather",
         "nextcloud_link",
         "archive_store",
-        "job_enqueue",
         "notify",
     }
     assert expected <= set(guard.mcp_tools)
@@ -239,7 +235,6 @@ def _specs(tools: ToolsConfig) -> list:
 def test_a_disabled_group_is_not_in_the_guard_table(tmp_path: Path, answers_file: Path) -> None:
     raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
     raw["tools"] = {"weather": False}
-    raw["job_kinds"] = {}
     del raw["archive_dir"]
     path = tmp_path / "minimal.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -335,7 +330,6 @@ def test_a_slack_brain_allows_the_slack_hosts_and_no_telegram(tmp_path: Path, an
     del raw["owner_telegram_id"]
     raw["slack"] = {"owner_id": "U0000000001", "home_channel": "C0000000001"}
     raw["tools"] = {"weather": True}
-    raw["job_kinds"] = {}
     del raw["archive_dir"]
     path = tmp_path / "slack.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -434,7 +428,6 @@ def _minimal_answers(tmp_path: Path, answers_file: Path, **changes) -> Answers:
     """The sample answers with the tools turned down, written next to the instance."""
     raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
     raw["tools"] = {"weather": False}
-    raw["job_kinds"] = {}
     del raw["archive_dir"]
     raw.update(changes)
     path = tmp_path / "minimal.yaml"
@@ -455,7 +448,6 @@ def test_every_route_the_sidecars_use_has_a_secret_file(instance: Path) -> None:
     sidecars = _sidecars(instance)
     used = {entry.route for entry in sidecars.scheduler.schedule.entries}
     used |= {sidecars.vault_watcher.route, sidecars.call_router.route}
-    used |= {kind.route for kind in sidecars.job_runner.jobs.kinds.values()}
     assert used <= set(sidecars.route_secrets)
     for route, path in sidecars.route_secrets.items():
         assert path.parent == Path("/run/secrets"), route
@@ -482,23 +474,6 @@ def test_the_team_domains_are_empty_by_default(instance: Path) -> None:
     assert _sidecars(instance).call_router.rules.team_domains == []
 
 
-def test_the_tools_config_has_an_outbox_with_a_non_web_followup(instance: Path) -> None:
-    tools = ToolsConfig.from_yaml(instance / "config" / "brain-tools.yaml")
-    assert tools.outbox is not None
-    assert tools.outbox.dir == Path("/data/outbox")
-    assert tools.outbox.secret_file == Path("/run/secrets/outbox_secret")
-    assert tools.outbox.research_followup_kind == "idea"
-    assert tools.jobs.kinds["idea"].web is False
-
-
-def test_a_brain_without_jobs_has_no_job_runner_and_no_outbox(tmp_path: Path, answers_file: Path) -> None:
-    minimal = _minimal_answers(tmp_path, answers_file)
-    instance = tmp_path / "minimal-instance"
-    init(minimal, instance)
-    assert _sidecars(instance).job_runner is None
-    assert ToolsConfig.from_yaml(instance / "config" / "brain-tools.yaml").outbox is None
-
-
 def test_the_schedule_secret_is_generated_and_exported(instance: Path) -> None:
     env = (instance / "secrets" / "hermes.env").read_text(encoding="utf-8")
     secret = (instance / "secrets" / "webhook_schedule").read_text(encoding="utf-8").strip()
@@ -506,12 +481,21 @@ def test_the_schedule_secret_is_generated_and_exported(instance: Path) -> None:
     assert f"WEBHOOK_SECRET_SCHEDULE={secret}" in env
 
 
-def test_jobs_with_only_web_kinds_are_refused(tmp_path: Path, answers_file: Path) -> None:
+@pytest.mark.parametrize(
+    "section",
+    [
+        {"job_kinds": {"research": {"route": "background-research", "description": "r", "web": True}}},
+        {"job_kinds": {}},
+        {"tools": {"jobs": True}},
+        {"tools": {"jobs": False}},
+    ],
+)
+def test_a_jobs_section_is_refused_by_name(tmp_path: Path, answers_file: Path, section: dict) -> None:
     raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
-    del raw["job_kinds"]["idea"]
-    path = tmp_path / "web-only.yaml"
+    raw.update(section)
+    path = tmp_path / "jobs.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-    with pytest.raises(AnswersError):
+    with pytest.raises(AnswersError, match="there are no background jobs"):
         Answers.from_yaml(path)
 
 
@@ -599,7 +583,6 @@ def test_brain_tools_listens_on_every_interface(instance: Path) -> None:
 def test_a_brain_without_a_calendar_has_no_calendar_token(tmp_path: Path, answers_file: Path) -> None:
     raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
     raw["tools"] = {"weather": False}
-    raw["job_kinds"] = {}
     del raw["archive_dir"]
     path = tmp_path / "no-calendar.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -991,7 +974,6 @@ def test_without_instance_tools_nothing_extra_is_declared(instance: Path) -> Non
     assert "parcel_api_key" not in compose["secrets"]
     assert compose["services"]["brain-tools"]["secrets"] == [
         "tools_token",
-        "outbox_secret",
         "calendar_token",
     ]
     tools = ToolsConfig.from_yaml(instance / "config" / "brain-tools.yaml")
@@ -1003,7 +985,7 @@ def test_the_brain_image_from_the_answers_lands_in_compose(tmp_path: Path, answe
     instance = tmp_path / "instance"
     init(answers, instance)
     compose = yaml.safe_load((instance / "compose.yaml").read_text(encoding="utf-8"))
-    for name in ("brain-tools", "gate", "watchdog", "vault-watcher", "call-router", "job-runner"):
+    for name in ("brain-tools", "gate", "watchdog", "vault-watcher", "call-router", "scheduler"):
         assert compose["services"][name]["image"] == "registry.example.com/team/brain:1.2.3", name
 
 

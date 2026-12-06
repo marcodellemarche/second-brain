@@ -29,7 +29,6 @@ VALUES: dict[str, Any] = {
     "terminal_cwd": "/workspace",
     "terminal_ssh_key": "/run/secrets/terminal_ssh_key",
     "brain_tools_url": "http://brain-tools:8765/mcp",
-    "brain_tools_outbox_url": "http://brain-tools:8765/outbox",
     "egress_proxy_url": "http://egress:3128",
     "owner_telegram_id": OWNER_ID,
     "owner_id": OWNER_ID,
@@ -134,18 +133,8 @@ def test_terminal_goes_over_ssh_to_a_separate_container(config: dict[str, Any]) 
     assert terminal["cwd"] == VALUES["terminal_cwd"]
 
 
-def test_the_research_reply_comes_back_through_an_outbound_hook(config: dict[str, Any]) -> None:
-    """A research route has no vault, so its reply is POSTed to brain_tools' outbox endpoint."""
-    targets = config["hooks"]["outbound"]
-    assert isinstance(targets, list) and targets
-    target = targets[0]
-    assert target["url"] == VALUES["brain_tools_outbox_url"]
-    assert target["url"].endswith(":8765/outbox")
-    # post_llm_call is the event that carries the finished turn's reply text.
-    assert target["events"] == ["post_llm_call"]
-    # The secret is an env var name, never the value, and never in this file.
-    assert target["secret_env"] == "HERMES_OUTBOX_SECRET"
-    assert "secret" not in target
+def test_there_is_no_outbound_hook(config: dict[str, Any]) -> None:
+    assert config["hooks"] == {}
     assert config["hooks_auto_accept"] is False
 
 
@@ -177,7 +166,7 @@ def test_the_webhook_routes_exist_and_admin_is_the_owner(config: dict[str, Any])
     extra = config["platforms"]["webhook"]["extra"]
     routes = extra["routes"]
     assert "ingest" in routes
-    assert {"background-research", "background-idea"} <= set(routes)
+    assert not [name for name in routes if name.startswith("background-")]
     assert extra["allow_admin_from"] == [OWNER_ID]
     assert extra["group_allow_admin_from"] == [OWNER_ID]
     for route in routes.values():
@@ -194,23 +183,11 @@ def test_the_ingest_route_shows_the_model_every_field_of_the_event(config: dict[
     assert "{__raw__}" in config["platforms"]["webhook"]["extra"]["routes"]["ingest"]["prompt"]
 
 
-def test_research_routes_have_web_only(config: dict[str, Any]) -> None:
+def test_no_webhook_route_has_the_web(config: dict[str, Any]) -> None:
     routes = config["platforms"]["webhook"]["extra"]["routes"]
-    research = routes["background-research"]["toolsets"]
-    assert "web" in research
-    for toolset in ("brain", "file", "skills", "terminal"):
-        assert toolset not in research
-    # A route list with no MCP server name inherits every globally enabled one, so `no_mcp` is
-    # the key that keeps brain_tools off a research run.
-    assert "no_mcp" in research
-
-
-def test_vault_routes_have_no_web(config: dict[str, Any]) -> None:
-    routes = config["platforms"]["webhook"]["extra"]["routes"]
-    for name in ("ingest", "background-idea"):
-        toolsets = routes[name]["toolsets"]
-        assert "brain" in toolsets
-        assert "web" not in toolsets
+    assert "brain" in routes["ingest"]["toolsets"]
+    for name, route in routes.items():
+        assert "web" not in route["toolsets"], name
 
 
 def test_the_webhook_listener_accepts_the_sidecar_containers(config: dict[str, Any]) -> None:
@@ -247,8 +224,7 @@ def test_private_urls_stay_blocked(config: dict[str, Any]) -> None:
 def test_brain_guard_is_the_enabled_plugin(config: dict[str, Any]) -> None:
     assert config["plugins"]["enabled"] == ["brain-guard"]
     assert config["plugins"]["auto_apply"] is False
-    # The only hooks are the outbound ones that bring a research reply back.
-    assert set(config["hooks"]) == {"outbound"}
+    assert config["hooks"] == {}
     assert config["hooks_auto_accept"] is False
 
 
@@ -444,17 +420,6 @@ def test_only_the_digest_of_the_scheduled_routes_is_delivered(config: dict[str, 
 
 def test_web_search_uses_searxng_and_no_keyless_tier(config: dict[str, Any]) -> None:
     assert config["web"] == {"search_backend": "searxng", "keyless_fallback": False, "keyless_rescue": False}
-
-
-def test_the_research_prompt_names_the_job_the_outbox_looks_for(config: dict[str, Any]) -> None:
-    from second_brain.tools.outbox import job_id_from_prompt
-
-    routes = config["platforms"]["webhook"]["extra"]["routes"]
-    job_id = "0123456789abcdef0123456789abcdef"
-    prompt = routes["background-research"]["prompt"].format(
-        job_id=job_id, title="A title", question="A question?"
-    )
-    assert job_id_from_prompt(prompt) == job_id
 
 
 def test_a_soul_searches_the_vault_before_asking() -> None:

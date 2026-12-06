@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from second_brain.sidecars import job_runner, webhook
+from second_brain.sidecars import webhook
 from second_brain.sidecars.webhook import (
     DEFAULT_TIMEOUT,
     SIGNATURE_HEADER,
@@ -80,13 +80,6 @@ def test_the_signature_commits_to_the_timestamp_and_the_body() -> None:
     assert sign_body(b"one", body, "1700000000") != sign_body(b"one", body, "1700000001")
     assert sign_body(b"one", body, "1") != sign_body(b"two", body, "1")
     assert sign_body(b"one", body, "1") != sign_body(b"one", body + b" ", "1")
-
-
-def test_the_job_runner_uses_the_same_signing_function() -> None:
-    """One implementation, imported by the runner: the two sidecars cannot drift apart."""
-    assert job_runner.sign_body is webhook.sign_body
-    assert job_runner.SIGNATURE_HEADER == webhook.SIGNATURE_HEADER
-    assert job_runner.TIMESTAMP_HEADER == webhook.TIMESTAMP_HEADER
 
 
 def test_event_body_is_compact_and_keeps_non_ascii_readable() -> None:

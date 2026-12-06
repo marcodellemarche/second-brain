@@ -2,9 +2,9 @@
 
 Two kinds of secret, handled differently on purpose:
 
-- internal ones (the MCP bearer token, the webhook HMAC secrets, the outbox secret, the SearXNG
-  key) are values we and only we use, so `sb init` generates them. The same brain initialised
-  twice gets two different sets, and the guard config of one instance never signs for another.
+- internal ones (the MCP bearer token, the webhook HMAC secrets, the SearXNG key) are values we
+  and only we use, so `sb init` generates them. The same brain initialised twice gets two
+  different sets, and the guard config of one instance never signs for another.
 - external ones (the model key, the Telegram or Slack tokens, the calendar token, the terminal
   ssh key) have to come from a service, so the file is created empty and named in the README.
 
@@ -30,10 +30,7 @@ TOKEN_BYTES = 32
 # Names of the generated values. The rendered files reference these by path.
 TOOLS_TOKEN = "tools_token"
 WEBHOOK_INGEST = "webhook_ingest"
-WEBHOOK_RESEARCH = "webhook_research"
-WEBHOOK_IDEA = "webhook_idea"
 WEBHOOK_SCHEDULE = "webhook_schedule"
-OUTBOX_SECRET = "outbox_secret"
 SEARXNG_KEY = "searxng_key"
 TERMINAL_SSH_KEY = "terminal_ssh_key"
 TERMINAL_SSH_PUBKEY = "terminal_ssh_key.pub"
@@ -50,10 +47,7 @@ VAULT_REMOTE_TOKEN = "vault_remote_token"
 GENERATED = (
     TOOLS_TOKEN,
     WEBHOOK_INGEST,
-    WEBHOOK_RESEARCH,
-    WEBHOOK_IDEA,
     WEBHOOK_SCHEDULE,
-    OUTBOX_SECRET,
     SEARXNG_KEY,
 )
 
@@ -224,10 +218,7 @@ def hermes_env(values: dict[str, str], chat: Mapping[str, str] | None = None) ->
         f"TOOLS_TOKEN={values[TOOLS_TOKEN]}",
         *(f"{variable}={chat.get(variable, '')}" for variable in CHAT_TOKENS.values()),
         f"WEBHOOK_SECRET_INGEST={values[WEBHOOK_INGEST]}",
-        f"WEBHOOK_SECRET_RESEARCH={values[WEBHOOK_RESEARCH]}",
-        f"WEBHOOK_SECRET_IDEA={values[WEBHOOK_IDEA]}",
         f"WEBHOOK_SECRET_SCHEDULE={values[WEBHOOK_SCHEDULE]}",
-        f"HERMES_OUTBOX_SECRET={values[OUTBOX_SECRET]}",
         "",
     ]
     return "\n".join(lines)

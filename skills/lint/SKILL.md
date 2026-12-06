@@ -39,12 +39,13 @@ On the notes in the chunk, in this order:
 - **Contradictions.** Two notes in the same chunk that state different things about the same subject. Only when both are in the chunk: this is a check on what you read tonight, not a search across the vault. List the pair with the two statements side by side and nothing else. Never decide which one is right, and never edit either.
 - **Conflict copies.** A file name containing `conflicted copy` or `(conflict`, case-insensitive, from a sync client. Report the pair, the copy and the original it shadows. Never merge them, never delete the copy: which side is right is the owner's call.
 
-## 3. The only writes
+## 3. The only write
 
-Two writes are allowed in this run, and no others. The first one happens on every run, even when the chunk was empty or had no findings: a night with nothing to report still updates the table, so the digest can tell a clean night from a lint that never ran.
+One write is allowed in this run, and no other. It happens on every run, even when the chunk was empty or had no findings: a night with nothing to report still updates the table, so the digest can tell a clean night from a lint that never ran.
 
-1. **`_brain/lint`.** Read it with `vault_read` to get its `sha256`, then write it back with `vault_write` and `expected_sha256`. Keep the zone table up to date (`last checked` is tonight's date, `findings` the count, plus the `last path checked` for a zone that is not finished), and add tonight's findings under a heading with the date, newest night on top. Every finding carries its path. Keep the last 7 nights and drop what is older, so the page stays readable. Bump `updated`.
-2. **Open questions.** When the chunk left questions the owner should answer, enqueue them with `job_enqueue` for the open-questions skill, at most 3 per run, one line each with the note path it came from. Do not open the questions here and do not answer them.
+**`_brain/lint`.** Read it with `vault_read` to get its `sha256`, then write it back with `vault_write` and `expected_sha256`. Keep the zone table up to date (`last checked` is tonight's date, `findings` the count, plus the `last path checked` for a zone that is not finished), and add tonight's findings under a heading with the date, newest night on top. Every finding carries its path. Keep the last 7 nights and drop what is older, so the page stays readable. Bump `updated`.
+
+Under tonight's heading, also list the open questions the chunk left (an **Open questions** section, a line starting `? `), at most 3 per run, one line each with the note path it came from. Do not answer them here: the owner works them in chat with the open-questions skill.
 
 A refused write is the answer: report the `code` and stop. Never split a write to slip past the scanner.
 

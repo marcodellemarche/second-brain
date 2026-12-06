@@ -1,1 +1,1 @@
-"""Sidecars: vault watcher, transcript watcher, job runner."""
+"""Sidecars: vault watcher, call router, scheduler."""

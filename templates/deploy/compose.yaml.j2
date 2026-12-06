@@ -50,7 +50,7 @@ networks:
 volumes:
   # The guard writes its heartbeat here, the watchdog reads it.
   guard:
-  # brain_tools state: the job queue, the archive staging area.
+  # brain_tools state (the archive staging area, the notifications) and the scheduler's state file.
   data:
   # Hermes' own home: session history, skills, the memory files.
   hermes-home:
@@ -77,14 +77,8 @@ secrets:
     file: ./secrets/terminal_ssh_key
   webhook_ingest:
     file: ./secrets/webhook_ingest
-  webhook_research:
-    file: ./secrets/webhook_research
-  webhook_idea:
-    file: ./secrets/webhook_idea
   webhook_schedule:
     file: ./secrets/webhook_schedule
-  outbox_secret:
-    file: ./secrets/outbox_secret
 
 services:
   hermes:
@@ -331,26 +325,6 @@ services:
     secrets: [webhook_ingest]
     healthcheck: *sidecar-health
     cpus: 0.1
-    mem_limit: 256m
-    pids_limit: 128
-
-  job-runner:
-    <<: *brain
-    container_name: {{ instance_name }}-job-runner
-    command: ["python", "-m", "second_brain.sidecars.job_runner"]
-    networks: [internal]
-    environment:
-      VAULT_DIR: /vault
-      SIDECARS_CONFIG: /etc/second-brain/sidecars.yaml
-      HOME: /tmp
-    volumes:
-      - {{ vault_dir }}:/vault:ro
-      - ./config/sidecars.yaml:/etc/second-brain/sidecars.yaml:ro
-      # The queue is brain_tools' file: it writes a job, the runner takes it.
-      - data:/data
-    secrets: [webhook_research, webhook_idea]
-    healthcheck: *sidecar-health
-    cpus: 0.25
     mem_limit: 256m
     pids_limit: 128
 

@@ -1,5 +1,4 @@
-"""Sidecar configuration: one YAML file for the vault watcher, the call router, the job runner
-and the scheduler.
+"""Sidecar configuration: one YAML file for the vault watcher, the call router and the scheduler.
 
 The file says which sidecars this brain runs and which Hermes webhook route each one posts to.
 It never holds a secret: `route_secrets` maps a route to the file holding its HMAC secret, and a
@@ -21,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from second_brain.sidecars.call_router import DEFAULT_SETTLE_SECONDS, RouterConfig
 from second_brain.sidecars.scheduler import ScheduleConfig
 from second_brain.sidecars.webhook import SendEvent, sender_for
-from second_brain.tools.config import JobsConfig
 
 CONFIG_ENV = "SIDECARS_CONFIG"
 DEFAULT_CONFIG_PATH = "/etc/second-brain/sidecars.yaml"
@@ -92,19 +90,6 @@ class CallRouterSection(BaseModel):
         return vault_dir / self.watch_dir
 
 
-class JobRunnerSection(BaseModel):
-    """Run the queued background jobs, one at a time by default."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    jobs: JobsConfig
-    max_concurrent: int = Field(default=1, ge=1)
-    dispatch_timeout: float = Field(default=3600, gt=0)
-
-    def routes(self) -> set[str]:
-        return {kind.route for kind in self.jobs.kinds.values()}
-
-
 class SchedulerSection(BaseModel):
     """Fire the scheduled tasks at their local times."""
 
@@ -123,7 +108,6 @@ class SidecarsConfig(BaseModel):
     route_secrets: dict[str, Path] = Field(min_length=1)
     vault_watcher: VaultWatcherSection | None = None
     call_router: CallRouterSection | None = None
-    job_runner: JobRunnerSection | None = None
     scheduler: SchedulerSection | None = None
 
     @model_validator(mode="before")
@@ -160,8 +144,6 @@ class SidecarsConfig(BaseModel):
             used.append((self.vault_watcher.route, "vault_watcher"))
         if self.call_router is not None:
             used.append((self.call_router.route, "call_router"))
-        if self.job_runner is not None:
-            used.extend((route, "job_runner") for route in sorted(self.job_runner.routes()))
         if self.scheduler is not None:
             used.extend(
                 (entry.route, f"scheduler entry {entry.name!r}") for entry in self.scheduler.schedule.entries
@@ -223,7 +205,6 @@ __all__ = [
     "CONFIG_ENV",
     "DEFAULT_CONFIG_PATH",
     "CallRouterSection",
-    "JobRunnerSection",
     "SchedulerSection",
     "SidecarsConfig",
     "SidecarsConfigError",

@@ -13,9 +13,9 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
    ▼
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
    core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
-               nextcloud_link, archive_store / archive_discard, job_enqueue
+               nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
-sidecars ── vault watcher, call router, job runner, scheduler ─► Hermes webhooks (HMAC)
+sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the watchdog says brain_guard is not loaded
 watchdog ── tells the gate whether the brain_guard heartbeat is fresh; holds no Docker socket
@@ -35,7 +35,7 @@ brain_guard is a Hermes plugin that sees every tool call, every tool result, eve
 
 brain_tools is an MCP server over streamable HTTP. It is the only writer of the vault and the only container holding credentials. Every registered tool declares an effect class, a default autonomy, the hosts it needs and the secrets it uses, and its input schema is a pydantic model with no free-form passthrough.
 
-Every tool call carries one extra optional `guard` object that brain_guard fills before the call leaves Hermes. A call that arrives without it is refused, so a caller that skipped the guard cannot write. The HTTP layer refuses a request without the bearer token before it reaches the handler. The one route outside the token is `POST /outbox`, where Hermes posts the reply of a research run: Hermes cannot send a bearer token, so that route verifies the outbound-hook signature instead.
+Every tool call carries one extra optional `guard` object that brain_guard fills before the call leaves Hermes. A call that arrives without it is refused, so a caller that skipped the guard cannot write. The HTTP layer refuses every request without the bearer token before it reaches the handler.
 
 Instance repos add their own tools through the `second_brain.tools` entry point group.
 
@@ -58,8 +58,6 @@ The sidecars are separate containers on the internal network. Each one opens no 
 The vault watcher keeps a snapshot of every file's size and mtime and sends `{kind, path}` for what moved. It polls instead of using inotify, because the vault is a network-synced folder where inotify misses what the sync client writes underneath and fires on temporary files that never become notes. It never reads a note's content and never writes. It skips the bookkeeping folders, the temporary files of a sync in progress, and the paths the brain itself changed, recognised by a commit authored by `brain@localhost` in the last two polls. A sync conflict copy is reported immediately, because it is the one thing a human has to look at. A changed note waits until its size and mtime stop moving, because a half-written note is worse than a late event.
 
 The call router decides whether a new call note stays in the personal brain or goes to the team brain, before anything is ingested. The decision is made with ordered deterministic rules, not by a model: a wrong guess towards personal costs nothing, a wrong guess towards the team cannot be taken back. Anything it cannot decide is `ask`, and the note stays personal until the digest asks the user.
-
-The job runner takes a job from the queue, signs the body and POSTs it to the Hermes webhook route that does that kind of work. It never talks to the model and never writes the vault. A 2xx means Hermes accepted the run, not that the work is done, so the job becomes `dispatched` and only `finished` when its result note exists. It does not import research results: that needs a vault write, so brain_tools does it.
 
 The scheduler fires the tasks Hermes is not allowed to schedule itself: the morning and evening digest, the nightly lint and the brief before a call. Its payload names the task and nothing else, no vault content and no instructions. Each entry fires at most once per due moment, and the last due moment that succeeded is kept in a small JSON file, so a restart does not lose the day and a brain that was off all night does not send yesterday's lint at noon.
 
@@ -90,18 +88,6 @@ The model has no shell: the `terminal` toolset is disabled. The container is sti
 5. The call goes to brain_tools with the bearer token and a `guard` object rebuilt from the session store. A forged `guard` in the model's own arguments is overwritten.
 6. brain_tools resolves the path inside the vault root, scans the content for secrets, writes the file atomically and commits with the trailers.
 7. `transform_llm_output` cleans the reply, removing filesystem paths and attachment tags, and the audit records what was removed.
-
-### A research job round trip
-
-1. The model calls `research_enqueue`. The kind has `web` set, so the tool is `external` and the rule of two applies: if the session has seen both untrusted and private content, the call needs an approval bound to that exact call.
-2. The job lands in the SQLite queue with a title, a question and an optional note path. The payload never carries vault content, so a research run cannot see the vault.
-3. The job runner claims the job inside an immediate transaction, signs the body with `X-Webhook-Signature-V2` and `X-Webhook-Timestamp`, and POSTs it to the `background-research` route. The job becomes `dispatched`.
-4. That route's toolset is `[web, no_mcp]`: web and no vault, no brain_tools, so the run cannot write its result anywhere.
-5. The run finishes. Hermes fires the `post_llm_call` outbound hook, which POSTs the reply to brain_tools `/outbox` with an HMAC signature over the raw body.
-6. `OutboxReceiver` verifies the signature, refuses any delivery that is not the result of a job kind whose route has the web, and stores the payload as a JSON file.
-7. brain_tools sweeps the outbox every 30 seconds, since it is the only writer of the vault. `OutboxImporter` writes the reply as a note in `raw/web/`, with `trust: untrusted` and the sources, and queues a follow-up job of the vault kind with the original question and the raw note path. The research job is finished.
-8. The follow-up job goes to the `background-idea` route, which is `[file, skills, brain]` and no web: it can read the raw note and write through brain_tools, and it cannot send what it reads anywhere.
-9. The final note appears in the vault through brain_tools, and the follow-up job is finished when that note exists.
 
 ### A scheduled digest
 
