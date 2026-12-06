@@ -48,7 +48,7 @@ networks:
   egress-net: {}
 
 volumes:
-  # The guard writes its heartbeat here, the watchdog reads it.
+  # The guard writes its heartbeat and its audit log here, the gate reads the heartbeat.
   guard:
   # brain_tools state (the archive staging area, the notifications) and the scheduler's state file.
   data:
@@ -97,8 +97,6 @@ services:
         condition: service_healthy
       terminal:
         condition: service_healthy
-      watchdog:
-        condition: service_started
       egress:
         condition: service_started
     environment:
@@ -120,8 +118,8 @@ services:
       HTTPS_PROXY: http://egress:3128
       http_proxy: http://egress:3128
       https_proxy: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,brain-tools,gate,watchdog,searxng,terminal
-      no_proxy: localhost,127.0.0.1,brain-tools,gate,watchdog,searxng,terminal
+      NO_PROXY: localhost,127.0.0.1,brain-tools,gate,searxng,terminal
+      no_proxy: localhost,127.0.0.1,brain-tools,gate,searxng,terminal
     volumes:
       # The managed config scope: Hermes deep-merges it on top of the user config and wins at every leaf. Read-only, and the agent cannot save into it.
       - ./config/hermes/config.yaml:/etc/hermes/config.yaml:ro
@@ -258,8 +256,12 @@ services:
     environment:
       GATE_UPSTREAM: "{{ model_upstream }}"
       GATE_API_KEY_FILE: /run/secrets/model_api_key
-      GATE_HEALTH_URL: http://watchdog:8081/ok
+      GATE_HEARTBEAT: /guard/heartbeat.json
       GATE_LISTEN: 0.0.0.0:8080
+    volumes:
+      # Read-only: the gate only reads the heartbeat brain_guard writes, and refuses every model
+      # call when it is missing or stale.
+      - guard:/guard:ro
     secrets: [model_api_key]
     healthcheck:
       test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',8080),3)"]
@@ -269,27 +271,6 @@ services:
       start_period: 15s
     cpus: 0.25
     mem_limit: 256m
-    pids_limit: 128
-
-  watchdog:
-    <<: *brain
-    container_name: {{ instance_name }}-watchdog
-    command: ["python", "-m", "second_brain.gate.watchdog"]
-    networks: [internal]
-    environment:
-      WATCHDOG_HEARTBEAT: /guard/heartbeat.json
-      WATCHDOG_LISTEN: 0.0.0.0:8081
-    volumes:
-      - guard:/guard:ro
-    healthcheck:
-      # Not `/ok`: that answers 503 when the guard is down, and the gate must keep getting that answer.
-      test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',8081),3)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    cpus: 0.1
-    mem_limit: 128m
     pids_limit: 128
 
   vault-watcher:

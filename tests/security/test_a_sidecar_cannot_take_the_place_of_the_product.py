@@ -12,7 +12,7 @@ from second_brain.sidecars.extension import PRODUCT_SERVICES, SidecarSpec
 
 @pytest.mark.parametrize("name", sorted(PRODUCT_SERVICES))
 def test_a_sidecar_cannot_take_the_name_of_a_product_service(name: str) -> None:
-    # Same name, same compose key: the sidecar would replace the watchdog, the gate or the guard.
+    # Same name, same compose key: the sidecar would replace the gate, Hermes or brain_tools.
     with pytest.raises(ValidationError, match="service of the product"):
         SidecarSpec(name=name, command=["python", "-m", "example_instance.worker"])
 
@@ -22,7 +22,7 @@ def test_a_sidecar_cannot_take_the_name_of_a_product_service(name: str) -> None:
     [
         "/vault",
         "/vault/_brain/profile.md",
-        "/data/jobs.sqlite3",
+        "/data/notifications.sqlite3",
         "/run/secrets/model_api_key",
         "/etc/second-brain/sidecars.yaml",
         "/etc/example/../../vault/x",

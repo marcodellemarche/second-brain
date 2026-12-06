@@ -1,5 +1,5 @@
 # brain_tools: the only writer of the vault and the only holder of credentials.
-# Default command serves the MCP tools; the sidecars, the model gate and the watchdog reuse this
+# Default command serves the MCP tools; the sidecars and the model gate reuse this
 # image and override the command (python -m second_brain.sidecars.vault_watcher, and so on).
 FROM python:3.12-slim
 

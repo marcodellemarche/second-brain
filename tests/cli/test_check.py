@@ -245,7 +245,7 @@ def test_a_docker_socket_in_hermes_fails(instance: Path) -> None:
     assert "hermes" in reason
 
 
-def test_a_docker_socket_in_the_watchdog_fails(instance: Path) -> None:
+def test_a_docker_socket_in_the_gate_fails(instance: Path) -> None:
     _edit_text(
         instance / "compose.yaml",
         "      - guard:/guard:ro\n",
@@ -253,7 +253,7 @@ def test_a_docker_socket_in_the_watchdog_fails(instance: Path) -> None:
     )
     status, reason = _status(instance, "compose.docker-socket")
     assert status == FAIL
-    assert "watchdog" in reason
+    assert "gate" in reason
 
 
 def test_no_docker_socket_passes(instance: Path) -> None:

@@ -17,8 +17,7 @@ brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of 
    extension API: instance repos add their own tools
 sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
-              requests when the watchdog says brain_guard is not loaded
-watchdog ── tells the gate whether the brain_guard heartbeat is fresh; holds no Docker socket
+              requests when the brain_guard heartbeat is missing or stale
 ```
 
 The deployment has three Docker networks: `internal` for everything that must not reach the internet, `terminal-net` for the shell container, and `egress-net` for the three services allowed to see the internet. No port is published. The way out is an egress proxy.
@@ -29,7 +28,7 @@ The deployment has three Docker networks: `internal` for everything that must no
 
 Hermes runs the conversation, the tools and the skills. Its config is mounted read-only from the deployment, so the agent cannot edit its own tool surface, and its cron is off, so the model never decides when work happens.
 
-brain_guard is a Hermes plugin that sees every tool call, every tool result, every model call and every reply. It keeps one in-memory state per session, and turns what a session reads into flags the policy checks later. Children point at their parent and every lookup walks the chain, so a flag set on a parent after a child started still applies. Anything that means "cannot decide" is raised and never swallowed, because Hermes blocks the tool on a hook exception and a plugin that cannot read its config stops, which the watchdog notices.
+brain_guard is a Hermes plugin that sees every tool call, every tool result, every model call and every reply. It keeps one in-memory state per session, and turns what a session reads into flags the policy checks later. Children point at their parent and every lookup walks the chain, so a flag set on a parent after a child started still applies. Anything that means "cannot decide" is raised and never swallowed, because Hermes blocks the tool on a hook exception and a plugin that cannot read its config stops, which the gate notices.
 
 ### brain_tools
 
@@ -61,11 +60,11 @@ The call router decides whether a new call note stays in the personal brain or g
 
 The scheduler fires the tasks Hermes is not allowed to schedule itself: the morning and evening digest, the nightly lint and the brief before a call. Its payload names the task and nothing else, no vault content and no instructions. Each entry fires at most once per due moment, and the last due moment that succeeded is kept in a small JSON file, so a restart does not lose the day and a brain that was off all night does not send yesterday's lint at noon.
 
-### Model gate and watchdog
+### Model gate
 
-The model key lives in the gate, never in Hermes. The gate is a reverse proxy in front of an OpenAI-compatible endpoint: it forwards only `/v1/...` paths, and before every request it asks the watchdog's `/ok`. If that is not a 200, the answer is 503 and the upstream is never contacted, so a Hermes running without brain_guard cannot reach the model at all. Responses are relayed chunk by chunk, because the model answers with SSE streams that must reach the client as they are produced.
+The model key lives in the gate, never in Hermes. The gate is a reverse proxy in front of an OpenAI-compatible endpoint: it forwards only `/v1/...` paths. Responses are relayed chunk by chunk, because the model answers with SSE streams that must reach the client as they are produced.
 
-The watchdog is the last line of defence. Hermes loads plugins fail open, so the deployment needs something outside it to check. The watchdog reads the heartbeat the plugin writes and answers the gate's `/ok`: a missing or stale heartbeat closes the gate, and without the model Hermes cannot decide to call a tool. A file left over from a previous run cannot vouch for a new one, because the Hermes image deletes it before Hermes starts. No container in the deployment holds the Docker socket.
+The gate is also the last line of defence. Hermes loads plugins fail open, so the deployment needs something outside it to check. Before every request the gate reads the heartbeat the plugin writes, from the guard volume mounted read-only: a missing or stale heartbeat is a 503 and the upstream is never contacted, and without the model Hermes cannot decide to call a tool. A file left over from a previous run cannot vouch for a new one, because the Hermes image deletes it before Hermes starts. No container in the deployment holds the Docker socket.
 
 ### Egress proxy and SearXNG
 
@@ -83,7 +82,7 @@ The model has no shell: the `terminal` toolset is disabled. The container is sti
 
 1. The message arrives on the channel. Hermes accepts it only from the owner's id.
 2. `pre_llm_call` runs in brain_guard, which opens the session and records the sender.
-3. Hermes calls the model through the gate. The gate asks the watchdog `/ok` first, then forwards to the upstream with the real key.
+3. Hermes calls the model through the gate. The gate checks the heartbeat first, then forwards to the upstream with the real key.
 4. The model asks for `mcp__brain__vault_write`. `pre_tool_call` classifies the name against the instance table, applies the session flags and the policy, and either allows the call, blocks it or turns it into an approval.
 5. The call goes to brain_tools with the bearer token and a `guard` object rebuilt from the session store. A forged `guard` in the model's own arguments is overwritten.
 6. brain_tools resolves the path inside the vault root, scans the content for secrets, writes the file atomically and commits with the trailers.

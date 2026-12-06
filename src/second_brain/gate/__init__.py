@@ -1,4 +1,4 @@
-"""Model gate and watchdog."""
+"""Model gate."""
 
 from __future__ import annotations
 

@@ -1,8 +1,11 @@
 """Reverse proxy in front of an OpenAI-compatible endpoint.
 
-The model key lives here, never in Hermes. Every request first asks the watchdog's `/ok`; if that
-is not a 200, the answer is 503 and the upstream is never contacted, so a Hermes running without
-brain_guard cannot reach the model at all. Only `/v1/...` paths are forwarded.
+The model key lives here, never in Hermes. Before every request the gate reads the heartbeat
+brain_guard writes; if it is missing or stale, the answer is 503 and the upstream is never
+contacted, so a Hermes running without brain_guard cannot reach the model at all. Hermes loads
+plugins fail open, so this check is the one that notices a guard that never loaded. A heartbeat
+left by a previous run cannot vouch for a new one: the Hermes image deletes it before Hermes
+starts. Only `/v1/...` paths are forwarded.
 
 Responses are relayed chunk by chunk with connection-close framing, because the model answers with
 SSE streams that must reach the client as they are produced.
@@ -16,28 +19,20 @@ import json
 import logging
 import os
 import signal
-import urllib.error
+import time
 import urllib.parse
-import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from second_brain.gate import parse_listen
+from second_brain.guard.heartbeat import is_fresh, read_heartbeat
 
 log = logging.getLogger(__name__)
 
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
-        return None
-
-
-_NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
-
 DEFAULT_LISTEN = "0.0.0.0:8080"
-DEFAULT_HEALTH_TIMEOUT = 2.0
+DEFAULT_MAX_AGE = 45.0
 DEFAULT_UPSTREAM_TIMEOUT = 300.0
 ALLOWED_PREFIX = "/v1/"
 CHUNK = 64 * 1024
@@ -66,9 +61,9 @@ class ProxyConfigError(RuntimeError):
 class ProxyConfig:
     upstream: str
     api_key: str
-    health_url: str
+    heartbeat: Path
     listen: str = DEFAULT_LISTEN
-    health_timeout: float = DEFAULT_HEALTH_TIMEOUT
+    max_age: float = DEFAULT_MAX_AGE
     upstream_timeout: float = DEFAULT_UPSTREAM_TIMEOUT
 
     @classmethod
@@ -76,14 +71,14 @@ class ProxyConfig:
         env = os.environ if environ is None else environ
         upstream = env.get("GATE_UPSTREAM", "").strip()
         key_file = env.get("GATE_API_KEY_FILE", "").strip()
-        health_url = env.get("GATE_HEALTH_URL", "").strip()
+        heartbeat = env.get("GATE_HEARTBEAT", "").strip()
         listen = env.get("GATE_LISTEN", "").strip() or DEFAULT_LISTEN
         missing = [
             name
             for name, value in (
                 ("GATE_UPSTREAM", upstream),
                 ("GATE_API_KEY_FILE", key_file),
-                ("GATE_HEALTH_URL", health_url),
+                ("GATE_HEARTBEAT", heartbeat),
             )
             if not value
         ]
@@ -94,9 +89,22 @@ class ProxyConfig:
         return cls(
             upstream=upstream,
             api_key=read_key(key_file),
-            health_url=health_url,
+            heartbeat=Path(heartbeat),
             listen=listen,
+            max_age=_max_age(env.get("GATE_MAX_AGE", "").strip()),
         )
+
+
+def _max_age(raw: str) -> float:
+    if not raw:
+        return DEFAULT_MAX_AGE
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ProxyConfigError(f"GATE_MAX_AGE must be a number of seconds, got {raw!r}") from exc
+    if not value > 0:
+        raise ProxyConfigError(f"GATE_MAX_AGE must be positive, got {raw!r}")
+    return value
 
 
 def read_key(path: str | Path) -> str:
@@ -118,13 +126,20 @@ def _split_upstream(upstream: str) -> tuple[str, str, int, str]:
     return parts.scheme, parts.hostname, port, parts.path.rstrip("/")
 
 
-def healthy(url: str, timeout: float = DEFAULT_HEALTH_TIMEOUT) -> bool:
-    """Ask the watchdog. Any doubt counts as unhealthy, including a redirect."""
-    try:
-        with _NO_REDIRECT.open(url, timeout=timeout) as response:  # noqa: S310 - configured internal URL
-            return response.status == 200
-    except (urllib.error.URLError, OSError, ValueError):
-        return False
+def guard_alive(heartbeat: Path, max_age: float, now: float) -> tuple[bool, str]:
+    """Whether the brain_guard heartbeat exists and is fresh, and a short reason for the log."""
+    beat = read_heartbeat(heartbeat)
+    if beat is None:
+        return False, "no heartbeat"
+    ts = beat.get("ts")
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return False, "heartbeat without a timestamp"
+    delta = now - ts
+    if not is_fresh(heartbeat, max_age, now):
+        if delta < 0:
+            return False, f"heartbeat timestamp in the future ({-delta:.0f}s)"
+        return False, f"heartbeat stale ({delta:.0f}s)"
+    return True, f"heartbeat {delta:.0f}s old"
 
 
 def _safe_path(path: str) -> bool:
@@ -236,8 +251,12 @@ class _GateHandler(http.server.BaseHTTPRequestHandler):
             self._error(404, "not found")
             return
 
-        if not healthy(self.config.health_url, self.config.health_timeout):
-            log.warning("deny %s %s: guard not loaded", method, self.path)
+        try:
+            alive, reason = guard_alive(self.config.heartbeat, self.config.max_age, time.time())
+        except Exception as exc:  # any doubt means no model
+            alive, reason = False, f"check failed: {type(exc).__name__}"
+        if not alive:
+            log.warning("deny %s %s: guard not loaded, %s", method, self.path, reason)
             self._error(503, "guard not loaded")
             return
 
@@ -310,10 +329,10 @@ def main() -> None:  # pragma: no cover - process entry point
         raise SystemExit(f"model gate: {exc}") from exc
     server = make_proxy_server(config)
     log.info(
-        "model gate on %s forwarding %s, health %s",
+        "model gate on %s forwarding %s, heartbeat %s",
         config.listen,
         urllib.parse.urlsplit(config.upstream).netloc,
-        config.health_url,
+        config.heartbeat,
     )
 
     def _stop(*_args: object) -> None:

@@ -27,7 +27,7 @@ import yaml
 from second_brain.cli.config import export_registry
 from second_brain.cli.init import BRAIN_UID, HERMES_UID, TERMINAL_UID
 from second_brain.cli.secrets import GENERATED, SECRET_MODE, SECRETS_DIR, TERMINAL_SSH_KEY
-from second_brain.gate.watchdog import DEFAULT_MAX_AGE
+from second_brain.gate.proxy import DEFAULT_MAX_AGE
 from second_brain.guard.config import GuardConfig, GuardConfigError
 from second_brain.sidecars.config import SidecarsConfig, SidecarsConfigError
 from second_brain.tools.config import ToolsConfig, ToolsConfigError
@@ -38,7 +38,7 @@ FAIL = "fail"
 SKIP = "skip"
 
 HERMES = "hermes"
-WATCHDOG = "watchdog"
+GATE = "gate"
 BRAIN_TOOLS = "brain-tools"
 VAULT_TARGET = "/vault"
 DOCKER_SOCKET = "docker.sock"
@@ -130,8 +130,8 @@ VAULT_WRITE_PROBE = (
     "sys.exit(0)\n"
 )
 SOCKET_PROBE = "import os, sys\nsys.exit(3 if os.path.exists('/var/run/docker.sock') else 0)\n"
-# The freshness rule is the one the watchdog enforces, imported from the package rather than
-# restated here, so `sb check` and the watchdog cannot disagree about what fresh means.
+# The freshness rule is the one the gate enforces, imported from the package rather than
+# restated here, so `sb check` and the gate cannot disagree about what fresh means.
 HEARTBEAT_PROBE = """
 import sys, time
 from second_brain.guard.heartbeat import is_fresh, read_heartbeat
@@ -1020,12 +1020,10 @@ def _live_no_socket(compose: list[str], run: Runner) -> CheckResult:
 
 def _live_heartbeat(compose: list[str], run: Runner) -> CheckResult:
     name = "live.heartbeat"
-    code, detail, error = _compose_probe(
-        name, compose, WATCHDOG, HEARTBEAT_PROBE, run, str(HEARTBEAT_MAX_AGE)
-    )
+    code, detail, error = _compose_probe(name, compose, GATE, HEARTBEAT_PROBE, run, str(HEARTBEAT_MAX_AGE))
     if error is not None:
         return error
     reason = detail or "the heartbeat was not read"
     if code == 3:
         return _fail(name, reason)
-    return _pass(name, f"read through {WATCHDOG}: {reason}")
+    return _pass(name, f"read through {GATE}: {reason}")

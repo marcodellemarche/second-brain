@@ -5,7 +5,7 @@ policy checks later. Children point at their parent, and every lookup walks the 
 set on a parent after a child started still applies.
 
 Anything that means "cannot decide" is raised, never swallowed: Hermes blocks the tool on a hook
-exception, and a config the plugin cannot read stops the plugin, which the watchdog notices.
+exception, and a config the plugin cannot read stops the plugin, which the model gate notices.
 """
 
 from __future__ import annotations

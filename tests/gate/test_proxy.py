@@ -1,4 +1,4 @@
-"""Model gate: fail closed on health, forward only /v1, replace the key, stream the answer."""
+"""Model gate: fail closed on a missing or stale heartbeat, forward only /v1, replace the key, stream."""
 
 from __future__ import annotations
 
@@ -14,9 +14,11 @@ from typing import Any
 import pytest
 
 from second_brain.gate.proxy import (
+    DEFAULT_MAX_AGE,
     MAX_BODY,
     ProxyConfig,
     ProxyConfigError,
+    guard_alive,
     make_proxy_server,
     read_key,
 )
@@ -74,46 +76,14 @@ class FakeUpstream:
         self.thread.join(timeout=5)
 
 
-class FakeHealth:
-    def __init__(self, status: int) -> None:
-        self.status = status
-        self.hits = 0
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def do_GET(self) -> None:  # noqa: N802
-                outer.hits += 1
-                body = b"ok" if outer.status == 200 else b"no heartbeat"
-                self.send_response(outer.status)
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *args: Any) -> None:
-                pass
-
-        outer = self
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/ok"
-        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
-        self.thread.start()
-
-    def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
+def _beat(path: Path, ts: float | None = None) -> Path:
+    path.write_text(json.dumps({"ts": time.time() if ts is None else ts, "pid": 1}), encoding="utf-8")
+    return path
 
 
 class Gate:
-    def __init__(self, upstream: str, health_url: str) -> None:
-        self.config = ProxyConfig(
-            upstream=upstream,
-            api_key=REAL_KEY,
-            health_url=health_url,
-            health_timeout=2.0,
-        )
+    def __init__(self, upstream: str, heartbeat: Path) -> None:
+        self.config = ProxyConfig(upstream=upstream, api_key=REAL_KEY, heartbeat=heartbeat)
         self.server = make_proxy_server(self.config, "127.0.0.1:0")
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
@@ -153,58 +123,94 @@ def upstream() -> Iterator[FakeUpstream]:
 
 
 @pytest.fixture
-def health_ok() -> Iterator[FakeHealth]:
-    server = FakeHealth(200)
-    try:
-        yield server
-    finally:
-        server.close()
+def heartbeat(tmp_path: Path) -> Path:
+    return _beat(tmp_path / "heartbeat.json")
 
 
 @pytest.fixture
-def gate(upstream: FakeUpstream, health_ok: FakeHealth) -> Iterator[Gate]:
-    server = Gate(upstream.url, health_ok.url)
+def gate(upstream: FakeUpstream, heartbeat: Path) -> Iterator[Gate]:
+    server = Gate(upstream.url, heartbeat)
     try:
         yield server
     finally:
         server.close()
 
 
-def test_health_failure_returns_503_without_calling_upstream(upstream: FakeUpstream) -> None:
-    health = FakeHealth(503)
-    server = Gate(upstream.url, health.url)
+def _post_through(
+    upstream: FakeUpstream, heartbeat: Path, path: str = "/v1/chat/completions"
+) -> tuple[int, bytes]:
+    server = Gate(upstream.url, heartbeat)
     try:
-        status, body = server.post()
+        return server.post(path=path)
     finally:
         server.close()
-        health.close()
+
+
+def test_a_missing_heartbeat_returns_503_without_calling_upstream(
+    upstream: FakeUpstream, tmp_path: Path
+) -> None:
+    status, body = _post_through(upstream, tmp_path / "heartbeat.json")
     assert status == 503
     assert json.loads(body) == {"error": "guard not loaded"}
     assert upstream.requests == []
 
 
-def test_unreachable_health_returns_503_without_calling_upstream(upstream: FakeUpstream) -> None:
-    server = Gate(upstream.url, "http://127.0.0.1:1/ok")
-    try:
-        status, body = server.post()
-    finally:
-        server.close()
+def test_a_stale_heartbeat_returns_503_without_calling_upstream(
+    upstream: FakeUpstream, tmp_path: Path
+) -> None:
+    heartbeat = _beat(tmp_path / "heartbeat.json", time.time() - DEFAULT_MAX_AGE - 5)
+    status, body = _post_through(upstream, heartbeat)
     assert status == 503
     assert json.loads(body) == {"error": "guard not loaded"}
     assert upstream.requests == []
 
 
-def test_health_redirect_is_not_healthy(upstream: FakeUpstream) -> None:
-    redirect = FakeHealth(302)
-    server = Gate(upstream.url, redirect.url)
+def test_a_corrupt_heartbeat_returns_503(upstream: FakeUpstream, tmp_path: Path) -> None:
+    heartbeat = tmp_path / "heartbeat.json"
+    heartbeat.write_text("{not json", encoding="utf-8")
+    status, _ = _post_through(upstream, heartbeat)
+    assert status == 503
+    assert upstream.requests == []
+
+
+def test_a_heartbeat_that_cannot_be_read_returns_503(upstream: FakeUpstream, tmp_path: Path) -> None:
+    status, _ = _post_through(upstream, tmp_path)
+    assert status == 503
+    assert upstream.requests == []
+
+
+def test_a_heartbeat_that_goes_stale_closes_the_gate(upstream: FakeUpstream, heartbeat: Path) -> None:
+    server = Gate(upstream.url, heartbeat)
     try:
-        status, body = server.post()
+        assert server.post()[0] == 200
+        _beat(heartbeat, time.time() - DEFAULT_MAX_AGE - 5)
+        assert server.post()[0] == 503
     finally:
         server.close()
-        redirect.close()
-    assert status == 503
-    assert json.loads(body) == {"error": "guard not loaded"}
-    assert upstream.requests == []
+    assert len(upstream.requests) == 1
+
+
+def test_guard_alive_on_a_fresh_heartbeat(tmp_path: Path) -> None:
+    heartbeat = _beat(tmp_path / "heartbeat.json", 1000.0)
+    assert guard_alive(heartbeat, 45.0, 1010.0) == (True, "heartbeat 10s old")
+
+
+@pytest.mark.parametrize(
+    ("content", "now", "reason"),
+    [
+        (None, 1010.0, "no heartbeat"),
+        ("{not json", 1010.0, "no heartbeat"),
+        (json.dumps({"pid": 1}), 1010.0, "heartbeat without a timestamp"),
+        (json.dumps({"ts": True}), 1010.0, "heartbeat without a timestamp"),
+        (json.dumps({"ts": 1000.0}), 1050.0, "heartbeat stale (50s)"),
+        (json.dumps({"ts": 5000.0}), 1000.0, "heartbeat timestamp in the future (4000s)"),
+    ],
+)
+def test_guard_alive_says_why_not(tmp_path: Path, content: str | None, now: float, reason: str) -> None:
+    heartbeat = tmp_path / "heartbeat.json"
+    if content is not None:
+        heartbeat.write_text(content, encoding="utf-8")
+    assert guard_alive(heartbeat, 45.0, now) == (False, reason)
 
 
 def test_forward_replaces_the_client_key(gate: Gate, upstream: FakeUpstream) -> None:
@@ -256,14 +262,8 @@ def test_non_v1_path_is_404(gate: Gate, upstream: FakeUpstream) -> None:
     assert upstream.requests == []
 
 
-def test_non_v1_path_is_404_even_when_the_guard_is_down(upstream: FakeUpstream) -> None:
-    health = FakeHealth(503)
-    server = Gate(upstream.url, health.url)
-    try:
-        status, _ = server.post(path="/admin")
-    finally:
-        server.close()
-        health.close()
+def test_non_v1_path_is_404_even_when_the_guard_is_down(upstream: FakeUpstream, tmp_path: Path) -> None:
+    status, _ = _post_through(upstream, tmp_path / "heartbeat.json", path="/admin")
     assert status == 404
     assert upstream.requests == []
 
@@ -297,13 +297,9 @@ def test_query_string_is_forwarded(gate: Gate, upstream: FakeUpstream) -> None:
     assert upstream.requests[0]["path"] == "/v1/models?limit=1"
 
 
-def test_upstream_base_path_is_kept(health_ok: FakeHealth) -> None:
+def test_upstream_base_path_is_kept(heartbeat: Path) -> None:
     upstream = FakeUpstream()
-    config = ProxyConfig(
-        upstream=f"{upstream.url}/api/",
-        api_key=REAL_KEY,
-        health_url=health_ok.url,
-    )
+    config = ProxyConfig(upstream=f"{upstream.url}/api/", api_key=REAL_KEY, heartbeat=heartbeat)
     server = make_proxy_server(config, "127.0.0.1:0")
     thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
     thread.start()
@@ -321,7 +317,7 @@ def test_upstream_base_path_is_kept(health_ok: FakeHealth) -> None:
     assert upstream.requests[0]["path"] == "/api/v1/chat/completions"
 
 
-def test_streaming_chunks_arrive_in_order(health_ok: FakeHealth) -> None:
+def test_streaming_chunks_arrive_in_order(heartbeat: Path) -> None:
     written: list[bytes] = []
     chunks = [f"data: chunk-{index}\n\n".encode() for index in range(5)]
 
@@ -339,7 +335,7 @@ def test_streaming_chunks_arrive_in_order(health_ok: FakeHealth) -> None:
         handler.wfile.flush()
 
     upstream = FakeUpstream(stream)
-    gate = Gate(upstream.url, health_ok.url)
+    gate = Gate(upstream.url, heartbeat)
     received: list[bytes] = []
     seen_before_upstream_finished = None
     try:
@@ -366,8 +362,8 @@ def test_streaming_chunks_arrive_in_order(health_ok: FakeHealth) -> None:
     assert seen_before_upstream_finished < len(chunks)
 
 
-def test_upstream_failure_is_502(health_ok: FakeHealth) -> None:
-    server = Gate("http://127.0.0.1:1", health_ok.url)
+def test_upstream_failure_is_502(heartbeat: Path) -> None:
+    server = Gate("http://127.0.0.1:1", heartbeat)
     try:
         status, body = server.post()
     finally:
@@ -376,18 +372,42 @@ def test_upstream_failure_is_502(health_ok: FakeHealth) -> None:
     assert json.loads(body) == {"error": "upstream unavailable"}
 
 
-def test_config_from_env(tmp_path: Path, upstream: FakeUpstream, health_ok: FakeHealth) -> None:
+def test_config_from_env(tmp_path: Path, upstream: FakeUpstream) -> None:
     key_file = tmp_path / "key"
     key_file.write_text("sk-test-abc\n", encoding="utf-8")
     config = ProxyConfig.from_env(
         {
             "GATE_UPSTREAM": upstream.url,
             "GATE_API_KEY_FILE": str(key_file),
-            "GATE_HEALTH_URL": health_ok.url,
+            "GATE_HEARTBEAT": "/guard/heartbeat.json",
         }
     )
     assert config.api_key == "Bearer sk-test-abc"
     assert config.listen == "0.0.0.0:8080"
+    assert config.heartbeat == Path("/guard/heartbeat.json")
+    assert config.max_age == DEFAULT_MAX_AGE
+
+
+def test_config_requires_the_heartbeat(tmp_path: Path) -> None:
+    key_file = tmp_path / "key"
+    key_file.write_text("sk-test-abc", encoding="utf-8")
+    with pytest.raises(ProxyConfigError, match="GATE_HEARTBEAT"):
+        ProxyConfig.from_env({"GATE_UPSTREAM": "http://127.0.0.1:1", "GATE_API_KEY_FILE": str(key_file)})
+
+
+@pytest.mark.parametrize("raw", ["soon", "0", "-5", "nan"])
+def test_config_rejects_a_bad_max_age(tmp_path: Path, raw: str) -> None:
+    key_file = tmp_path / "key"
+    key_file.write_text("sk-test-abc", encoding="utf-8")
+    with pytest.raises(ProxyConfigError, match="GATE_MAX_AGE"):
+        ProxyConfig.from_env(
+            {
+                "GATE_UPSTREAM": "http://127.0.0.1:1",
+                "GATE_API_KEY_FILE": str(key_file),
+                "GATE_HEARTBEAT": "/guard/heartbeat.json",
+                "GATE_MAX_AGE": raw,
+            }
+        )
 
 
 def test_config_requires_every_variable() -> None:
@@ -403,7 +423,7 @@ def test_config_rejects_bad_upstream(tmp_path: Path) -> None:
             {
                 "GATE_UPSTREAM": "ftp://model",
                 "GATE_API_KEY_FILE": str(key_file),
-                "GATE_HEALTH_URL": "http://127.0.0.1:1/ok",
+                "GATE_HEARTBEAT": "/guard/heartbeat.json",
             }
         )
 
@@ -416,7 +436,7 @@ def test_config_rejects_empty_key_file(tmp_path: Path) -> None:
             {
                 "GATE_UPSTREAM": "http://127.0.0.1:1",
                 "GATE_API_KEY_FILE": str(key_file),
-                "GATE_HEALTH_URL": "http://127.0.0.1:1/ok",
+                "GATE_HEARTBEAT": "/guard/heartbeat.json",
             }
         )
 

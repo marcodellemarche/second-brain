@@ -100,7 +100,6 @@ def test_every_service_from_the_plan_is_there(services: dict[str, Any]) -> None:
         "terminal",
         "brain-tools",
         "gate",
-        "watchdog",
         "vault-watcher",
         "call-router",
         "scheduler",
@@ -138,13 +137,13 @@ def test_brain_tools_is_the_only_writer_and_reads_media_back(services: dict[str,
 
 
 def test_no_service_gets_the_docker_socket(services: dict[str, Any]) -> None:
-    # A socket is control of the host. The watchdog only reads the heartbeat, and the terminal
-    # uses the ssh backend because the docker one would need the socket.
+    # A socket is control of the host. The gate only reads the heartbeat, and the terminal uses
+    # the ssh backend because the docker one would need the socket.
     with_socket = [
         name for name, service in services.items() if any(DOCKER_SOCKET in m for m in _mounts(service))
     ]
     assert with_socket == []
-    assert "group_add" not in services["watchdog"]
+    assert "group_add" not in services["gate"]
 
 
 def test_hermes_reads_the_managed_config_read_only(services: dict[str, Any]) -> None:
@@ -181,8 +180,22 @@ def test_hermes_reaches_the_internet_only_through_the_proxy(services: dict[str, 
     assert env["HTTPS_PROXY"] == "http://egress:3128"
     assert env["HTTP_PROXY"] == "http://egress:3128"
     # The internal names must not be proxied, or the MCP and model calls never leave the box.
-    for internal in ("brain-tools", "gate", "watchdog"):
+    for internal in ("brain-tools", "gate"):
         assert internal in env["NO_PROXY"]
+
+
+def test_the_gate_reads_the_heartbeat_read_only(services: dict[str, Any]) -> None:
+    gate = services["gate"]
+    assert gate["environment"]["GATE_HEARTBEAT"] == "/guard/heartbeat.json"
+    assert "guard:/guard:ro" in _mounts(gate)
+    assert services["hermes"]["environment"]["BRAIN_GUARD_HEARTBEAT"] == "/guard/heartbeat.json"
+    assert "guard:/guard" in _mounts(services["hermes"])
+    writers = [name for name, service in services.items() if "guard:/guard" in _mounts(service)]
+    assert writers == ["hermes"]
+
+
+def test_hermes_depends_only_on_services_that_exist(services: dict[str, Any]) -> None:
+    assert set(services["hermes"]["depends_on"]) <= set(services)
 
 
 def test_hermes_never_holds_the_model_key(services: dict[str, Any]) -> None:
@@ -212,7 +225,6 @@ def test_the_sidecars_share_the_brain_image_with_their_own_commands(services: di
     names = (
         "brain-tools",
         "gate",
-        "watchdog",
         "vault-watcher",
         "call-router",
         "scheduler",
@@ -442,7 +454,6 @@ def test_the_brain_image_comes_from_the_values() -> None:
     for name in (
         "brain-tools",
         "gate",
-        "watchdog",
         "vault-watcher",
         "call-router",
         "scheduler",
@@ -615,7 +626,6 @@ def test_every_brain_service_reaps_its_orphans(services: dict[str, Any]) -> None
     for name in (
         "brain-tools",
         "gate",
-        "watchdog",
         "vault-watcher",
         "call-router",
         "scheduler",

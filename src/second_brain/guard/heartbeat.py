@@ -1,4 +1,4 @@
-"""Heartbeat file the watchdog reads to know the guard is loaded and alive."""
+"""Heartbeat file the model gate reads to know the guard is loaded and alive."""
 
 from __future__ import annotations
 
