@@ -135,6 +135,8 @@ def sidecars(settings: ExtensionSettings, context: SidecarContext) -> list[Sidec
 
 The health check reads the process' own command line, so a sidecar needs no port. A name of a product service is refused, and so is a failing factory: the brain does not start without a service its tools rely on.
 
+An instance sidecar is always a container of its own, even when it runs the brain image. It never becomes a thread of the product's `sidecars` process: that process reads the whole vault and signs the scheduled routes, and it has no network but the internal one. An instance sidecar that needs a host or a secret would bring them next to all of that, and one that needs neither has nothing to gain from sharing a process.
+
 ## Picking effect and autonomy
 
 Effect class is about who sees the result, not how big the change is.
