@@ -30,7 +30,8 @@ x-brain: &brain
 {% endfor %}
 
 # The sidecars open no port, so there is nothing to probe from outside: the check reads the
-# process' own cmdline, and fails only when the interpreter it runs on is gone.
+# process' own cmdline, and fails only when the interpreter it runs on is gone. A loop that dies
+# ends that process.
 x-sidecar-health: &sidecar-health
   test: ["CMD", "python", "-c", "import sys;sys.exit(0 if b'second_brain' in open('/proc/1/cmdline','rb').read() else 1)"]
   interval: 60s
@@ -273,64 +274,31 @@ services:
     mem_limit: 256m
     pids_limit: 128
 
-  vault-watcher:
+  # The vault watcher, the call router and the scheduler, one thread each in one process. A loop
+  # that ends takes the process down with it, so Docker restarts the whole container. Internal
+  # network only: what it watches is read-only, and the only thing it sends is a signed webhook.
+  sidecars:
     <<: *brain
-    container_name: {{ instance_name }}-vault-watcher
-    command: ["python", "-m", "second_brain.sidecars.vault_watcher"]
+    container_name: {{ instance_name }}-sidecars
+    command: ["python", "-m", "second_brain.sidecars"]
     networks: [internal]
     environment:
-      VAULT_DIR: /vault
       SIDECARS_CONFIG: /etc/second-brain/sidecars.yaml
       HOME: /tmp
     volumes:
       - {{ vault_dir }}:/vault:ro
       - ./config/sidecars.yaml:/etc/second-brain/sidecars.yaml:ro
-    secrets: [webhook_ingest]
-    healthcheck: *sidecar-health
-    cpus: 0.1
-    mem_limit: 256m
-    pids_limit: 128
-
-  call-router:
-    <<: *brain
-    container_name: {{ instance_name }}-call-router
-    command: ["python", "-m", "second_brain.sidecars.call_router"]
-    networks: [internal]
-    environment:
-      VAULT_DIR: /vault
-      SIDECARS_CONFIG: /etc/second-brain/sidecars.yaml
-      HOME: /tmp
-    volumes:
-      - {{ vault_dir }}:/vault:ro
-      - ./config/sidecars.yaml:/etc/second-brain/sidecars.yaml:ro
-    secrets: [webhook_ingest]
-    healthcheck: *sidecar-health
-    cpus: 0.1
-    mem_limit: 256m
-    pids_limit: 128
-
-  # Hermes' own cron is off, so this fires the digest, the lint and the brief at their local
-  # times: a signed webhook per task, and nothing else. No vault mount: the task is a skill.
-  scheduler:
-    <<: *brain
-    container_name: {{ instance_name }}-scheduler
-    command: ["python", "-m", "second_brain.sidecars.scheduler"]
-    networks: [internal]
-    environment:
-      SIDECARS_CONFIG: /etc/second-brain/sidecars.yaml
-      HOME: /tmp
-    volumes:
-      - ./config/sidecars.yaml:/etc/second-brain/sidecars.yaml:ro
-      # The state file remembers the last due moment that succeeded, so a restart does not
-      # repeat a task.
+      # The scheduler's state file remembers the last due moment that succeeded, so a restart
+      # does not repeat a task.
       - data:/data
-    secrets: [webhook_schedule]
+    secrets: [webhook_ingest, webhook_schedule]
     healthcheck: *sidecar-health
-    # Its poll sleeps up to 30s, so a stop has to wait longer than Docker's 10s default.
+    # A stop wakes every loop at once, but a poll in progress finishes first, so a task Hermes
+    # accepted is recorded before the exit.
     stop_grace_period: 40s
-    cpus: 0.1
-    mem_limit: 128m
-    pids_limit: 64
+    cpus: 0.25
+    mem_limit: 256m
+    pids_limit: 128
 
   egress:
     <<: *hardening

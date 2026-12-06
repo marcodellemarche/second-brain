@@ -558,6 +558,21 @@ def test_live_checks_fail_when_the_vault_is_writable_and_the_socket_is_there(ins
     assert statuses["live.heartbeat"] == FAIL
 
 
+def test_live_vault_check_fails_when_only_the_sidecars_can_write_it(instance: Path) -> None:
+    calls: list[list[str]] = []
+    ps = _ps_for_every_service(instance)
+    # The last matching marker wins: the probe fails in Hermes and succeeds in the sidecars.
+    codes = {"sb-check": 3, "exec -T sidecars": 0}
+    results = live_checks(instance, runner=_fake_runner(calls, ps, codes), docker="docker")
+    vault = next(result for result in results if result.name == "live.vault-read-only")
+    assert vault.status == FAIL
+    assert "sidecars" in vault.reason
+    probed = [
+        call[call.index("-T") + 1] for call in calls if "exec" in call and "/vault/.sb-check" in call[-1]
+    ]
+    assert probed == ["hermes", "sidecars"]
+
+
 def test_live_services_fail_on_an_unhealthy_or_stopped_service(instance: Path) -> None:
     calls: list[list[str]] = []
     ps = (

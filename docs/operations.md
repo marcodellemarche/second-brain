@@ -29,6 +29,7 @@ The order matters: the static checks pass before anything starts, and the live c
 | `compose.no-published-ports` | A service publishes a port on the host. |
 | `compose.internal-network` | Hermes is reachable from a network other than the internal one. |
 | `compose.hermes-proxy` | Hermes can leave the machine without going through the egress proxy. |
+| `compose.sidecars` | The `sidecars` service is missing, is on a network other than `internal`, is given the egress proxy, holds a secret other than the two webhook secrets, or runs without init. |
 | `compose.slice` | With `stack_limits`, a service lacks the shared `cgroup_parent` or the `systemd/<slice>` file is missing. |
 | `hermes.approvals` | Approvals are not manual, or cron and unattended runs are not set to deny. |
 | `hermes.terminal` | The terminal does not run in its own container over ssh. |
@@ -48,7 +49,7 @@ The order matters: the static checks pass before anything starts, and the live c
 | Check | Fails when |
 | --- | --- |
 | `live.services` | A service is not running or not healthy. |
-| `live.vault-read-only` | A write from Hermes into the vault succeeds. |
+| `live.vault-read-only` | A write into the vault succeeds from Hermes or from the sidecars. |
 | `live.no-docker-socket` | Hermes can see the Docker socket. |
 | `live.heartbeat` | The guard heartbeat is missing or stale. |
 | `live.gate-stale-heartbeat` | Always skipped: stopping Hermes to prove the gate refuses is too invasive for a live check, and unit tests cover it. |
@@ -101,4 +102,4 @@ Start with `docker compose ps` in the instance directory, then `docker compose l
 
 Guard decisions are in the hash-chained audit log in the `guard` volume. If you need to know why something was blocked or allowed, that is the place to look.
 
-A sidecar that cannot start logs the missing config section or secret and restarts. Read the log line before touching the config.
+The product sidecars share one container, `sidecars`. When one of them cannot start or its loop ends, the whole process exits with the reason in its log and Docker restarts it, so a restarting `sidecars` container is one log line to read (`docker compose logs sidecars`, each line names its thread) before touching the config.

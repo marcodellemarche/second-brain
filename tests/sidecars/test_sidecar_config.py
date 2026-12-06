@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 
 import pytest
@@ -93,7 +92,9 @@ def test_full_config_loads(tmp_path: Path) -> None:
 
 def test_defaults_of_a_section(tmp_path: Path) -> None:
     path = minimal_config(tmp_path, "vault_watcher: {}\n")
-    section = SidecarsConfig.from_yaml(path).require("vault_watcher")
+    section = SidecarsConfig.from_yaml(path).vault_watcher
+
+    assert section is not None
 
     assert section.route == "ingest"
     assert section.quiet_seconds == 20
@@ -107,8 +108,6 @@ def test_each_section_is_optional(tmp_path: Path, section: str) -> None:
     config = SidecarsConfig.from_yaml(minimal_config(tmp_path))
 
     assert getattr(config, section) is None
-    with pytest.raises(SidecarsConfigError, match=section):
-        config.require(section)
 
 
 def test_a_job_runner_section_is_refused(tmp_path: Path) -> None:
@@ -281,17 +280,3 @@ def test_sender_for_an_unknown_route_is_a_config_error(tmp_path: Path) -> None:
 
     with pytest.raises(SidecarsConfigError, match="no secret file for route 'other'"):
         config.sender("other")
-
-
-def test_require_names_the_missing_section(tmp_path: Path) -> None:
-    config = SidecarsConfig.from_yaml(minimal_config(tmp_path))
-
-    with pytest.raises(SidecarsConfigError, match="has no scheduler section"):
-        config.require("scheduler")
-
-
-@pytest.mark.parametrize("name", ["vault_watcher", "call_router", "scheduler"])
-def test_every_sidecar_module_has_an_entry_point(name: str) -> None:
-    module = importlib.import_module(f"second_brain.sidecars.{name}")
-
-    assert callable(module.main)

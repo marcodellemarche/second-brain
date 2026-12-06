@@ -15,7 +15,7 @@ brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of 
    core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
                nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
-sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
+sidecars (one process) ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the brain_guard heartbeat is missing or stale
 ```
@@ -52,7 +52,9 @@ There is no `_meta/log.md` and no `_meta/index.md` to keep up to date: the histo
 
 ### Sidecars
 
-The sidecars are separate containers on the internal network. Each one opens no port, mounts the vault read-only or not at all, and talks to Hermes only through a signed webhook. An instance package can add its own sidecars (a mail poller, an audio worker): they get the same hardening, and only the hosts, secrets and volumes their spec declares.
+The product sidecars run in one container, `sidecars`, as one process with a thread per sidecar. A sidecar whose section is missing from `sidecars.yaml` does not run. When a loop ends for any reason other than a stop, the process stops the others and exits with an error, so Docker restarts the whole container instead of leaving it up with a loop gone. The container is on the internal network alone, opens no port, mounts the vault read-only, and holds only the two webhook secrets it signs with. It talks to Hermes only through a signed webhook. Its one writable mount is the data volume, for the scheduler's state file.
+
+An instance package can add its own sidecars (a mail poller, an audio worker, a feed fetcher): each one is a container of its own, with the same hardening and only the hosts, secrets and volumes its spec declares. They do not join the `sidecars` process on purpose: an instance sidecar that downloads from the internet or holds a credential would bring that next to a read-only copy of the whole vault and the scheduler's secret, and the point of the shared process is that it has no way out.
 
 The vault watcher keeps a snapshot of every file's size and mtime and sends `{kind, path}` for what moved. It polls instead of using inotify, because the vault is a network-synced folder where inotify misses what the sync client writes underneath and fires on temporary files that never become notes. It never reads a note's content and never writes. It skips the bookkeeping folders, the temporary files of a sync in progress, and the paths the brain itself changed, recognised by a commit authored by `brain@localhost` in the last two polls. A sync conflict copy is reported immediately, because it is the one thing a human has to look at. A changed note waits until its size and mtime stop moving, because a half-written note is worse than a late event.
 

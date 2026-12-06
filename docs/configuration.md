@@ -144,7 +144,7 @@ Which container reads what:
 | `config/brain-guard.yaml` | Hermes, as the brain_guard plugin | Path in `BRAIN_GUARD_CONFIG`. |
 | `secrets/hermes.env` | Hermes | Mounted at `/etc/hermes/.env`, the managed env scope. |
 | `config/brain-tools.yaml` | brain_tools | Path in `BRAIN_TOOLS_CONFIG`. |
-| `config/sidecars.yaml` | vault watcher, call router, scheduler | Path in `SIDECARS_CONFIG`. |
+| `config/sidecars.yaml` | sidecars (vault watcher, call router, scheduler) | Path in `SIDECARS_CONFIG`. |
 | `config/squid.conf` | the egress proxy | The allowlist of hosts anything in the internal network may reach. |
 | `config/searxng/settings.yml` | SearXNG | The search instance Hermes' `web_search` queries. |
 | `secrets/model_api_key` | model gate | The only container that holds the real key. |
@@ -216,16 +216,16 @@ Instance policy can only tighten the autonomy a tool declares. A tool that defau
 
 ## Sidecars config
 
-`config/sidecars.yaml` is read by the three sidecars. It says which sidecars this brain runs and which Hermes webhook route each one posts to.
+`config/sidecars.yaml` is read by the `sidecars` process. It says which sidecars this brain runs and which Hermes webhook route each one posts to.
 
 - `vault_dir`: the vault inside the container.
 - `webhook_base_url`: where Hermes receives webhooks.
-- `route_secrets`: a route name to the file holding its HMAC secret. A route a section uses but this map does not name stops the sidecar at startup, because Hermes would refuse every event it sends. As with the tools config, a secret value in the file is refused.
+- `route_secrets`: a route name to the file holding its HMAC secret. A route a section uses but this map does not name stops the process at startup, because Hermes would refuse every event it sends. As with the tools config, a secret value in the file is refused.
 - `vault_watcher`: `route` (`ingest`), `quiet_seconds` (`20`), `ignore`, `brain_email`, `poll_seconds` (`5`). The ignore list already carries the call capture folder, so a call note produces one event from the call router and not two.
 - `call_router`: `route` (`ingest`), `watch_dir` (vault-relative), `rules`, `poll_seconds` (`10`) and `settle_seconds` (`30`), how long a note has to stay unchanged before it is sent. The rules are `team_domains`, `team_min_participants` (`3`), `personal_markers` and `team_markers`. They read `participant_emails` and `organizer_email` when the recorder wrote them, `participants` and `organizer` otherwise. The vault watcher never reports the router's `watch_dir`.
 - `scheduler`: `schedule`, `state_file`, `poll_seconds` (`30`).
 
-Every section is optional. A sidecar whose section is missing refuses to start and says so in its log, so leave its service out of the compose file too.
+Every section is optional, and a sidecar whose section is missing does not run. A file with no section at all is refused, because the process would have nothing to do.
 
 The scheduler exists because Hermes' own cron is off: the model never decides when work happens. The digest, the lint and the brief still need a trigger, so the sidecar sends a signed webhook at fixed local times instead. The payload names the task and nothing else, no vault content and no instructions.
 

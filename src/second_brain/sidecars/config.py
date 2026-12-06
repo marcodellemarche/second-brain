@@ -180,13 +180,6 @@ class SidecarsConfig(BaseModel):
             raise SidecarsConfigError(f"no secret file for route {route!r}") from None
         return sender_for(self.webhook_base_url, route, secret_file)
 
-    def require(self, section_name: str) -> Any:
-        """One section, or an error saying the sidecar is not configured at all."""
-        section = getattr(self, section_name, None)
-        if section is None:
-            raise SidecarsConfigError(f"the sidecars config has no {section_name} section")
-        return section
-
 
 def _reject_secret_fields(value: Any, path: str) -> None:
     """Walk the raw mapping, refusing a secret name unless it only points at a file."""

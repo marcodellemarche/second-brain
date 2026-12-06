@@ -1,1 +1,1 @@
-"""Sidecars: vault watcher, call router, scheduler."""
+"""Sidecars: vault watcher, call router, scheduler, one thread each in one process."""

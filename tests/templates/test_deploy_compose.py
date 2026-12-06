@@ -100,9 +100,7 @@ def test_every_service_from_the_plan_is_there(services: dict[str, Any]) -> None:
         "terminal",
         "brain-tools",
         "gate",
-        "vault-watcher",
-        "call-router",
-        "scheduler",
+        "sidecars",
         "egress",
         "searxng",
     }
@@ -122,7 +120,7 @@ def test_no_service_publishes_a_port(services: dict[str, Any]) -> None:
 
 def test_the_vault_is_read_only_everywhere_but_brain_tools(services: dict[str, Any]) -> None:
     assert f"{VAULT}:/vault" in _mounts(services["brain-tools"])
-    for name in ("hermes", "terminal", "vault-watcher", "call-router"):
+    for name in ("hermes", "terminal", "sidecars"):
         assert f"{VAULT}:/vault:ro" in _mounts(services[name]), name
     for name, service in services.items():
         for mount in service.get("volumes", []):
@@ -214,9 +212,10 @@ def test_each_secret_goes_to_the_services_that_need_it(services: dict[str, Any])
     assert owners["model_api_key"] == ["gate"]
     assert owners["terminal_ssh_key"] == ["hermes"]
     assert owners["calendar_token"] == ["brain-tools"]
-    # Both watch the vault and both sign with the `ingest` route's secret.
-    assert set(owners["webhook_ingest"]) == {"vault-watcher", "call-router"}
-    assert owners["webhook_schedule"] == ["scheduler"]
+    # The vault watcher and the call router sign with the `ingest` secret, the scheduler with
+    # the `schedule` one, and all three are threads of the sidecars process.
+    assert owners["webhook_ingest"] == ["sidecars"]
+    assert owners["webhook_schedule"] == ["sidecars"]
     # Hermes is the last place a secret should be, and the only one it gets is the terminal key.
     assert services["hermes"]["secrets"] == ["terminal_ssh_key"]
 
@@ -225,9 +224,7 @@ def test_the_sidecars_share_the_brain_image_with_their_own_commands(services: di
     names = (
         "brain-tools",
         "gate",
-        "vault-watcher",
-        "call-router",
-        "scheduler",
+        "sidecars",
     )
     commands = set()
     for name in names:
@@ -384,29 +381,22 @@ def declared_secrets(compose: dict[str, Any]) -> dict[str, Any]:
     return loaded
 
 
-def test_the_scheduler_fires_the_scheduled_tasks(services: dict[str, Any]) -> None:
-    scheduler = services["scheduler"]
-    assert scheduler["container_name"] == "sample-brain-scheduler"
-    assert scheduler["command"] == ["python", "-m", "second_brain.sidecars.scheduler"]
-    assert scheduler["networks"] == ["internal"]
-    assert scheduler["environment"]["SIDECARS_CONFIG"] == "/etc/second-brain/sidecars.yaml"
-    assert scheduler["environment"]["HOME"] == "/tmp"
-    # The schedule and the route secrets come from the config and the mounted secret.
-    assert SIDECAR_CONFIG in _mounts(scheduler)
-    assert "data:/data" in _mounts(scheduler)
-    assert scheduler["secrets"] == ["webhook_schedule"]
-    assert scheduler["mem_limit"] == "128m"
-    assert scheduler["pids_limit"] == 64
-    # Its poll sleeps up to 30s, longer than the 10s Docker waits before a kill.
-    assert scheduler["stop_grace_period"] == "40s"
-    # The task is a skill: the scheduler has no vault of its own to read.
-    assert not [mount for mount in _mounts(scheduler) if "/vault" in mount]
-
-
-def test_every_sidecar_reads_the_sidecars_config(services: dict[str, Any]) -> None:
-    for name in ("vault-watcher", "call-router", "scheduler"):
-        assert services[name]["environment"]["SIDECARS_CONFIG"] == "/etc/second-brain/sidecars.yaml", name
-        assert SIDECAR_CONFIG in _mounts(services[name]), name
+def test_one_process_runs_every_product_sidecar(services: dict[str, Any]) -> None:
+    sidecars = services["sidecars"]
+    assert sidecars["container_name"] == "sample-brain-sidecars"
+    assert sidecars["command"] == ["python", "-m", "second_brain.sidecars"]
+    assert sidecars["networks"] == ["internal"]
+    assert sidecars["environment"] == {"SIDECARS_CONFIG": "/etc/second-brain/sidecars.yaml", "HOME": "/tmp"}
+    # The union of what the three loops need: the vault to watch, the config, and the data volume
+    # for the scheduler's state file. Nothing else is mounted.
+    assert sidecars["volumes"] == [f"{VAULT}:/vault:ro", SIDECAR_CONFIG, "data:/data"]
+    assert sidecars["secrets"] == ["webhook_ingest", "webhook_schedule"]
+    assert sidecars["init"] is True
+    assert sidecars["mem_limit"] == "256m"
+    assert sidecars["pids_limit"] == 128
+    # A poll in progress finishes before the exit, so a task Hermes accepted is recorded.
+    assert sidecars["stop_grace_period"] == "40s"
+    assert "second_brain" in " ".join(sidecars["healthcheck"]["test"])
 
 
 def test_every_secret_is_a_file_next_to_the_instance(declared_secrets: dict[str, Any]) -> None:
@@ -454,9 +444,7 @@ def test_the_brain_image_comes_from_the_values() -> None:
     for name in (
         "brain-tools",
         "gate",
-        "vault-watcher",
-        "call-router",
-        "scheduler",
+        "sidecars",
     ):
         assert services[name]["image"] == "registry.example.com/team/brain:1.2.3", name
 
@@ -626,8 +614,6 @@ def test_every_brain_service_reaps_its_orphans(services: dict[str, Any]) -> None
     for name in (
         "brain-tools",
         "gate",
-        "vault-watcher",
-        "call-router",
-        "scheduler",
+        "sidecars",
     ):
         assert services[name].get("init") is True, name

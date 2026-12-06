@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import signal
 import tempfile
 import time
 from collections.abc import Callable, Mapping
@@ -255,32 +254,6 @@ class Scheduler:
             except OSError:
                 pass
             raise
-
-
-def main() -> None:  # pragma: no cover - process entry point
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    from second_brain.sidecars.config import SidecarsConfig
-
-    config = SidecarsConfig.load()
-    section = config.require("scheduler")
-    routes = {entry.route for entry in section.schedule.entries}
-    scheduler = Scheduler(
-        section.schedule,
-        {route: config.sender(route) for route in routes},
-        state_file=section.state_file,
-        poll_seconds=section.poll_seconds,
-    )
-    log.info("scheduler on %s, %d entr(ies)", section.schedule.timezone, len(section.schedule.entries))
-
-    def _stop(*_args: object) -> None:
-        scheduler.stop()
-
-    signal.signal(signal.SIGTERM, _stop)
-    scheduler.run_forever()
-
-
-if __name__ == "__main__":
-    main()
 
 
 __all__ = [

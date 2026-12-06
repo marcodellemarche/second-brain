@@ -30,7 +30,6 @@ The router only notices and sends: the note is not read beyond its frontmatter, 
 from __future__ import annotations
 
 import logging
-import signal
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -339,32 +338,6 @@ def read_frontmatter(path: Path) -> dict[str, Any]:
         log.warning("bad frontmatter in %s: %s", path, exc)
         return {}
     return dict(parsed) if isinstance(parsed, dict) else {}
-
-
-def main() -> None:  # pragma: no cover - process entry point
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    from second_brain.sidecars.config import SidecarsConfig
-
-    config = SidecarsConfig.load()
-    section = config.require("call_router")
-    router = CallRouter(
-        section.resolved_watch_dir(config.vault_dir),
-        section.rules,
-        send=config.sender(section.route),
-        poll_seconds=section.poll_seconds,
-        settle_seconds=section.settle_seconds,
-    )
-    log.info("call router on %s, route %s", router.watch_dir, section.route)
-
-    def _stop(*_args: object) -> None:
-        router.stop()
-
-    signal.signal(signal.SIGTERM, _stop)
-    router.run_forever()
-
-
-if __name__ == "__main__":
-    main()
 
 
 __all__ = [

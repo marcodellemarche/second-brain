@@ -43,7 +43,7 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
    │  MCP (HTTP, bearer token, internal network)
    ▼
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
-sidecars ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
+sidecars (one process) ── vault watcher, call router, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── holds the model API key, refuses requests when brain_guard is not loaded
 ```
 
@@ -119,7 +119,7 @@ src/second_brain/
   core/               config, vault schema, shared types
   guard/              Hermes plugin (brain_guard): policy engine, session state, budget, audit
   tools/              MCP server (brain_tools): registry, core tools, vault ops, secret scanner
-  sidecars/           vault watcher, call router, scheduler
+  sidecars/           vault watcher, call router, scheduler, one thread each in one process
   gate/               model gate
   cli/                `sb`: init an instance, check a deployment, verify a vault repo
 templates/            vault (en, it, en-team), hardened Hermes config, compose and egress proxy

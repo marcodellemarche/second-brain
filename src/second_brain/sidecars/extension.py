@@ -32,9 +32,7 @@ PRODUCT_SERVICES = frozenset(
         "terminal",
         "brain-tools",
         "gate",
-        "vault-watcher",
-        "call-router",
-        "scheduler",
+        "sidecars",
         "egress",
         "searxng",
     }

@@ -26,7 +26,14 @@ import yaml
 
 from second_brain.cli.config import export_registry
 from second_brain.cli.init import BRAIN_UID, HERMES_UID, TERMINAL_UID
-from second_brain.cli.secrets import GENERATED, SECRET_MODE, SECRETS_DIR, TERMINAL_SSH_KEY
+from second_brain.cli.secrets import (
+    GENERATED,
+    SECRET_MODE,
+    SECRETS_DIR,
+    TERMINAL_SSH_KEY,
+    WEBHOOK_INGEST,
+    WEBHOOK_SCHEDULE,
+)
 from second_brain.gate.proxy import DEFAULT_MAX_AGE
 from second_brain.guard.config import GuardConfig, GuardConfigError
 from second_brain.sidecars.config import SidecarsConfig, SidecarsConfigError
@@ -40,6 +47,10 @@ SKIP = "skip"
 HERMES = "hermes"
 GATE = "gate"
 BRAIN_TOOLS = "brain-tools"
+SIDECARS = "sidecars"
+# All the sidecars process may hold: it signs webhooks and reads nothing else that is secret.
+SIDECARS_SECRETS = frozenset({WEBHOOK_INGEST, WEBHOOK_SCHEDULE})
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
 VAULT_TARGET = "/vault"
 DOCKER_SOCKET = "docker.sock"
 
@@ -212,6 +223,7 @@ def static_checks(instance: Path) -> list[CheckResult]:
             ("compose.no-published-ports", partial(_compose_ports_check, ctx)),
             ("compose.internal-network", partial(_compose_network_check, ctx)),
             ("compose.hermes-proxy", partial(_compose_proxy_check, ctx)),
+            ("compose.sidecars", partial(_compose_sidecars_check, ctx)),
             ("compose.slice", partial(_compose_slice_check, ctx)),
             ("hermes.approvals", partial(_approvals_check, ctx)),
             ("hermes.terminal", partial(_terminal_check, ctx)),
@@ -554,6 +566,37 @@ def _compose_proxy_check(ctx: _Instance) -> CheckResult:
     if not value:
         return _fail(name, f"{HERMES} has no HTTPS_PROXY: it would not be forced through egress")
     return _pass(name, f"{HERMES} reaches the internet only through {value}")
+
+
+def _compose_sidecars_check(ctx: _Instance) -> CheckResult:
+    name = "compose.sidecars"
+    services, error = _services(ctx)
+    if error is not None:
+        return _fail(name, error)
+    service = services.get(SIDECARS)
+    if not isinstance(service, dict):
+        return _fail(name, f"compose.yaml has no {SIDECARS} service")
+    problems: list[str] = []
+    networks = service.get("networks")
+    names = list(networks) if isinstance(networks, (list, dict)) else []
+    if names != ["internal"]:
+        problems.append(f"it is on {', '.join(map(str, names)) or 'no network'}, not on internal alone")
+    environment = service.get("environment")
+    keys = {str(item).split("=", 1)[0] for item in environment} if isinstance(environment, list) else set()
+    if isinstance(environment, dict):
+        keys = {str(key) for key in environment}
+    proxies = sorted(keys & set(PROXY_VARIABLES))
+    if proxies:
+        problems.append(f"it is given the egress proxy ({', '.join(proxies)})")
+    secrets = service.get("secrets")
+    extra = sorted({str(secret) for secret in secrets or []} - SIDECARS_SECRETS)
+    if extra:
+        problems.append(f"it holds {', '.join(extra)}, and it only needs the webhook secrets")
+    if service.get("init") is not True:
+        problems.append("it runs without init, so nobody reaps the processes git leaves behind")
+    if problems:
+        return _fail(name, f"{SIDECARS}: " + "; ".join(problems))
+    return _pass(name, f"{SIDECARS} is on the internal network alone, with the webhook secrets only")
 
 
 def _compose_slice_check(ctx: _Instance) -> CheckResult:
@@ -1000,12 +1043,13 @@ def _ps_rows(output: str) -> list[dict[str, Any]]:
 
 def _live_vault_read_only(compose: list[str], run: Runner) -> CheckResult:
     name = "live.vault-read-only"
-    code, detail, error = _compose_probe(name, compose, HERMES, VAULT_WRITE_PROBE, run)
-    if error is not None:
-        return error
-    if code == 0:
-        return _fail(name, f"{VAULT_TARGET} is writable from the {HERMES} container")
-    return _pass(name, f"{VAULT_TARGET} is read-only inside {HERMES}")
+    for service in (HERMES, SIDECARS):
+        code, detail, error = _compose_probe(name, compose, service, VAULT_WRITE_PROBE, run)
+        if error is not None:
+            return error
+        if code == 0:
+            return _fail(name, f"{VAULT_TARGET} is writable from the {service} container")
+    return _pass(name, f"{VAULT_TARGET} is read-only inside {HERMES} and {SIDECARS}")
 
 
 def _live_no_socket(compose: list[str], run: Runner) -> CheckResult:

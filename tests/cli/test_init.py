@@ -985,7 +985,7 @@ def test_the_brain_image_from_the_answers_lands_in_compose(tmp_path: Path, answe
     instance = tmp_path / "instance"
     init(answers, instance)
     compose = yaml.safe_load((instance / "compose.yaml").read_text(encoding="utf-8"))
-    for name in ("brain-tools", "gate", "vault-watcher", "call-router", "scheduler"):
+    for name in ("brain-tools", "gate", "sidecars"):
         assert compose["services"][name]["image"] == "registry.example.com/team/brain:1.2.3", name
 
 
