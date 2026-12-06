@@ -14,7 +14,8 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
    │  MCP (HTTP, bearer token, internal network)
    ▼
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
-   core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
+   core tools: vault_write / vault_move / vault_delete / vault_undo, todo_list / todo_add /
+               todo_done, calendar, weather,
                nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
 sidecars ── vault watcher, scheduler ─► Hermes webhooks (HMAC)

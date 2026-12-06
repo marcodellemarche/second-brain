@@ -187,6 +187,9 @@ def test_guard_config_has_every_enabled_tool(instance: Path) -> None:
         "vault_delete",
         "vault_undo",
         "call_transcript",
+        "todo_list",
+        "todo_add",
+        "todo_done",
         "calendar_list",
         "weather",
         "nextcloud_link",
@@ -249,6 +252,9 @@ def test_a_disabled_group_is_not_in_the_guard_table(tmp_path: Path, answers_file
         "vault_delete",
         "vault_undo",
         "call_transcript",
+        "todo_list",
+        "todo_add",
+        "todo_done",
     }
 
 

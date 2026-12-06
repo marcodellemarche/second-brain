@@ -204,7 +204,7 @@ def test_empty_token_file_is_an_error(vault_root: Path, tmp_path: Path) -> None:
 # --- registry ------------------------------------------------------------------------------
 
 
-def test_minimal_registry_has_only_the_vault_and_call_tools(
+def test_minimal_registry_has_only_the_vault_call_and_todo_tools(
     vault_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = ToolsConfig.from_yaml(_write(tmp_path, _minimal(vault_root, tmp_path)))
@@ -216,6 +216,9 @@ def test_minimal_registry_has_only_the_vault_and_call_tools(
         "vault_delete",
         "vault_undo",
         "call_transcript",
+        "todo_list",
+        "todo_add",
+        "todo_done",
     }
 
 
@@ -231,6 +234,9 @@ def test_full_registry_has_every_group(
         "vault_delete",
         "vault_undo",
         "call_transcript",
+        "todo_list",
+        "todo_add",
+        "todo_done",
         "calendar_list",
         "calendar_create",
         "calendar_update",
@@ -275,6 +281,9 @@ def test_each_optional_section_is_independent(
         "vault_delete",
         "vault_undo",
         "call_transcript",
+        "todo_list",
+        "todo_add",
+        "todo_done",
         "nextcloud_link",
     }
 
@@ -288,6 +297,7 @@ def test_the_shipped_specs_declare_their_taints(
     taints = {spec.name: (spec.taints_untrusted, spec.taints_private) for spec in registry.specs()}
     assert taints.pop("vault_read") == (False, True)
     assert taints.pop("vault_log") == (False, True)
+    assert taints.pop("todo_list") == (False, True)
     assert taints.pop("calendar_list") == (True, True)
     assert set(taints.values()) == {(False, False)}
 

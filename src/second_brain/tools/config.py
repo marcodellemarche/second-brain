@@ -34,6 +34,7 @@ from second_brain.tools.memory_export import MemoryExportConfig
 from second_brain.tools.notify import NotifyConfig, notify_tools
 from second_brain.tools.registry import ExtensionError, ExtensionSettings, Registry, Tool
 from second_brain.tools.remote import RemoteConfig
+from second_brain.tools.todos import todo_tools
 from second_brain.tools.vault import Vault, VaultConfig
 from second_brain.tools.weather import weather_tools
 
@@ -216,6 +217,8 @@ def build_registry(
     for tool in vault_tools(vault):
         registry.add(tool)
     for tool in call_tools(vault):
+        registry.add(tool)
+    for tool in todo_tools(vault, config.timezone):
         registry.add(tool)
     for tool in _optional_tools(config, calendar_backend):
         registry.add(tool)

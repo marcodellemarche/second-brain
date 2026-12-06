@@ -6,7 +6,5 @@ updated: YYYY-MM-DD
 
 # Impegni
 
-Il registro degli impegni presi. Un impegno non si cancella: si chiude cambiando `status` o `valid_until`, così resta la storia.
+Le cose da fare: una per riga, `- [ ] cosa due:AAAA-MM-GG [[nota di origine]]`, con la data e la fonte solo quando ci sono. Una cosa fatta diventa `- [x] ... done:AAAA-MM-GG` e resta.
 
-| Cosa | Scade | Fonte | Valido da | Valido fino a | Stato |
-|---|---|---|---|---|---|

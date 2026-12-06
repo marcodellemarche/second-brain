@@ -12,7 +12,8 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
    │  MCP (HTTP, bearer token, internal network)
    ▼
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
-   core tools: vault_write / vault_move / vault_delete / vault_undo, calendar, weather,
+   core tools: vault_write / vault_move / vault_delete / vault_undo, todo_list / todo_add /
+               todo_done, calendar, weather,
                nextcloud_link, archive_store / archive_discard, notify
    extension API: instance repos add their own tools
 sidecars (one process) ── vault watcher, scheduler ─► Hermes webhooks (HMAC)
@@ -49,6 +50,10 @@ The user also edits the vault in an editor, and file sync drops those changes in
 Git is also the undo. `vault_undo` applies the inverse of a change, and it refuses with `conflict` when a later change makes the inverse impossible to apply cleanly. The other error codes are `outside_vault`, `zone_denied`, `quiet_window`, `hash_mismatch`, `secret_detected`, `not_found`, `exists` and `git_failed`.
 
 There is no `_meta/log.md` and no `_meta/index.md` to keep up to date: the history of the vault is its git log, read with `vault_log`.
+
+### The todo list
+
+Things to do and deadlines live in one place: the `commitments` page of `_brain`, a markdown checklist with one item per line, `- [ ] what due:YYYY-MM-DD [[source note]]`, where the date and the source are there only when they are known. A done item becomes `- [x] ... done:YYYY-MM-DD` and stays on the page. Items are numbered by their position among the checklist lines, done ones included, so closing one never renumbers the others. `todo_list` reads it, `todo_add` appends one item (an open item with the same text is not added twice) and `todo_done` closes one by number or by text. Both writes run without asking: they cannot choose the page, they write one line, and they go through the same vault write as everything else, so they are one commit, undoable and scanned for secrets. The chat, the digest, the brief, the triage and the ingest of a call read and write only this list, and nothing on it is copied to a calendar.
 
 ### Sidecars
 

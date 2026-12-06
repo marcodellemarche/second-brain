@@ -6,7 +6,5 @@ updated: YYYY-MM-DD
 
 # Commitments
 
-The ledger of commitments made. A commitment is never deleted: it is closed by changing `status` or `valid_until`, so the history stays.
+The todo list: one item per line, `- [ ] what due:YYYY-MM-DD [[source note]]`, with the date and the source only when there are. A done item becomes `- [x] ... done:YYYY-MM-DD` and stays.
 
-| What | Due | Source | Valid from | Valid until | Status |
-|---|---|---|---|---|---|
