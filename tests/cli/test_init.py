@@ -831,6 +831,14 @@ def test_the_command_prints_the_keypair_warnings(
     assert "terminal_host_key" in out
 
 
+def test_guard_config_has_the_reviewer_and_the_daily_reset(instance: Path, answers: Answers) -> None:
+    guard = GuardConfig.from_yaml(instance / "config/brain-guard.yaml")
+    assert guard.reviewer is not None
+    assert guard.reviewer.url == "http://gate:8080/v1"
+    assert guard.reviewer.model == answers.model_name
+    assert guard.daily_reset_hour == 4
+
+
 def test_guard_config_carries_the_timezone(instance: Path, answers: Answers) -> None:
     guard = GuardConfig.from_yaml(instance / "config/brain-guard.yaml")
     assert guard.timezone == answers.timezone

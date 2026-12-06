@@ -43,7 +43,7 @@ from second_brain.cli.secrets import (
 )
 from second_brain.core.schema import VaultSchema, load_schema
 from second_brain.core.types import Zone
-from second_brain.guard.config import GuardConfig
+from second_brain.guard.config import GuardConfig, ReviewerConfig
 from second_brain.sidecars.call_router import RouterConfig
 from second_brain.sidecars.config import (
     CallRouterSection,
@@ -81,6 +81,9 @@ SECRETS_IN_CONTAINER = Path("/run/secrets")
 STAGING_IN_CONTAINER = Path("/staging")
 TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 HERMES_WEBHOOK_BASE_URL = "http://hermes:8644/webhooks"
+MODEL_GATE_URL = "http://gate:8080/v1"
+# Local time of the owner's daily fresh conversation: late enough that nobody is mid-chat.
+DAILY_RESET_HOUR = 4
 SCHEDULE_STATE_FILE = DATA_IN_CONTAINER / "scheduler.json"
 SEARXNG_IMAGE = "searxng/searxng:2026.10.19-81371861f"
 
@@ -302,6 +305,8 @@ def guard_config(answers: Answers, registry: Registry) -> GuardConfig:
         language=answers.language,
         timezone=answers.timezone,
         profile_path=_profile_path(answers),
+        reviewer=ReviewerConfig(url=MODEL_GATE_URL, model=answers.model_name),
+        daily_reset_hour=DAILY_RESET_HOUR,
     )
 
 
@@ -631,7 +636,7 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "egress_image": "ubuntu/squid:6.6-24.04_edge",
         "searxng_image": SEARXNG_IMAGE,
         "model_upstream": model_upstream(answers),
-        "model_gate_url": "http://gate:8080/v1",
+        "model_gate_url": MODEL_GATE_URL,
         "model_name": answers.model_name,
         "model_context_length": answers.model_context_length,
         # Hermes drops a bare effort level it does not know, so `auto` rides the dict form,

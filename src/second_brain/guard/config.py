@@ -40,6 +40,16 @@ class McpToolPolicy(BaseModel):
     approval: str = ""
 
 
+class ReviewerConfig(BaseModel):
+    """The model that decides the calls the owner used to approve by hand, through the gate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    model: str
+    timeout_seconds: float = Field(default=8.0, gt=0, le=60)
+
+
 class GuardConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -74,6 +84,11 @@ class GuardConfig(BaseModel):
     # can name another one for the days the owner is elsewhere.
     timezone: str = "UTC"
     profile_path: str | None = None
+    # Without it every reviewable call goes to the owner, as before.
+    reviewer: ReviewerConfig | None = None
+    # The owner's chat starts a fresh conversation on the first message after this hour, local
+    # time: memory is loaded at the start of a conversation, and a weeks-long one never reloads it.
+    daily_reset_hour: int | None = Field(default=None, ge=0, le=23)
 
     @classmethod
     def load(cls, environ: Mapping[str, str] | None = None) -> GuardConfig:

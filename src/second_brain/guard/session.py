@@ -15,6 +15,10 @@ from typing import Any
 
 # A forwarded message is tainted for the turn that follows it, not for the rest of the evening.
 FORWARD_TTL_SECONDS = 600.0
+# What the reviewer sees of the owner: their last typed messages of the day, never tool output.
+OWNER_MESSAGES_KEPT = 12
+OWNER_MESSAGE_TTL_SECONDS = 24 * 3600.0
+OWNER_MESSAGE_CHARS = 2000
 
 
 def call_key(tool: str, args: dict[str, Any]) -> str:
@@ -38,6 +42,8 @@ class SessionState:
     empty_searches: int = 0
     # Searches allowed whose result has not come back: parallel calls are all decided first.
     pending_searches: int = 0
+    # Long numbers, emails and IBANs read from private notes: a search carrying one is escalated.
+    private_markers: set[str] = field(default_factory=set)
 
 
 class SessionStore:
@@ -48,6 +54,8 @@ class SessionStore:
         self._sessions: dict[str, SessionState] = {}
         # Keyed by sender, not by session: the dispatch hook and the turn do not share a session id.
         self._forwards: dict[str, float] = {}
+        # Keyed by sender too: a background review run has its own session but the same owner.
+        self._owner_messages: dict[str, list[tuple[float, str]]] = {}
 
     def get(self, sid: str) -> SessionState:
         with self._lock:
@@ -105,6 +113,30 @@ class SessionStore:
     def mark_private(self, sid: str) -> None:
         with self._lock:
             self.get(sid).private_seen = True
+
+    def add_private_markers(self, sid: str, markers: set[str]) -> None:
+        with self._lock:
+            self.get(sid).private_markers.update(markers)
+
+    def private_markers(self, sid: str) -> set[str]:
+        with self._lock:
+            return set().union(*(state.private_markers for state in self._chain(sid)))
+
+    def note_owner_message(self, sender: str, text: str, now: float | None = None) -> None:
+        if not sender or not text.strip():
+            return
+        stamp = now if now is not None else time.monotonic()
+        with self._lock:
+            kept = self._owner_messages.setdefault(sender, [])
+            kept.append((stamp, text[:OWNER_MESSAGE_CHARS]))
+            del kept[:-OWNER_MESSAGES_KEPT]
+
+    def owner_messages(self, sender: str, now: float | None = None) -> list[str]:
+        """The sender's recent typed messages, oldest first, without the expired ones."""
+        stamp = now if now is not None else time.monotonic()
+        with self._lock:
+            kept = self._owner_messages.get(sender, [])
+            return [text for when, text in kept if stamp - when <= OWNER_MESSAGE_TTL_SECONDS]
 
     def add_known_urls(self, sid: str, urls: set[str] | list[str]) -> None:
         with self._lock:

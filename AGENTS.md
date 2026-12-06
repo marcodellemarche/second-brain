@@ -32,7 +32,7 @@ Security model, short version: assume a prompt injection will eventually convinc
 - **Effect classes** of a tool: `read`, `internal` (changes only our own data, undoable), `visible` (seen by other people: shared expenses, calendar invites, media requests), `external` (leaves the system: web fetch, questions to another brain, PRs to other repos).
 - **Autonomy levels**: `auto` (just do it, audit only), `notify` (do it, report in the daily digest with undo), `ask` (needs an approval bound to the exact call), `never`.
 - **Session flags** kept by brain_guard: `untrusted_seen` (the session read mail, web, call transcripts, another brain's answer, or a note with `trust: untrusted`) and `private_seen` (the session read private notes, `_brain`, documents or mail). Children (subagents, delegated runs) inherit their parent's flags and sender.
-- **Rule of two**: an `external` call needs `ask` when the session has both `untrusted_seen` and `private_seen`, unless the exact URL or question came literally from the user. A `visible` call is `notify` only when the user asked for it in a session without `untrusted_seen`, otherwise `ask`.
+- **Rule of two**: an `external` call needs `ask` when the session has both `untrusted_seen` and `private_seen`, unless the exact URL or question came literally from the user. For `web_search` that `ask` goes to the reviewer first (`guard/reviewer.py`), which also checks every memory write; the owner is asked only when the reviewer is not sure. A `visible` call is `notify` only when the user asked for it in a session without `untrusted_seen`, otherwise `ask`.
 - **Instance policy can only tighten** a tool's default autonomy, never loosen `never`.
 
 ## Tool spec (brain_tools extension API)

@@ -620,3 +620,16 @@ def test_the_proxy_opens_a_declared_port_and_matches_an_ip_by_address() -> None:
 def test_hermes_reads_the_catalog_overlay_read_only() -> None:
     compose = yaml.safe_load(render(DEPLOY / "compose.yaml.j2", VALUES))
     assert "./config/hermes/locales:/opt/data/locales:ro" in compose["services"]["hermes"]["volumes"]
+
+
+def test_every_brain_service_reaps_its_orphans(services: dict[str, Any]) -> None:
+    for name in (
+        "brain-tools",
+        "gate",
+        "watchdog",
+        "vault-watcher",
+        "call-router",
+        "job-runner",
+        "scheduler",
+    ):
+        assert services[name].get("init") is True, name

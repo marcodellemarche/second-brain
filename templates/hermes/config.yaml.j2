@@ -82,12 +82,14 @@ kanban:
   dispatch_in_gateway: false
   review_dispatch: false
 
-# No external memory provider: memory stays in Hermes' own bounded files, and a write asks first.
+# No external memory provider: memory stays in Hermes' own bounded files. A write does not wait
+# for the owner: brain_guard's reviewer checks every one, and sends the doubtful ones to the owner.
 memory:
   memory_enabled: true
   user_profile_enabled: true
   provider: ""
-  write_approval: true
+  write_approval: false
+  nudge_interval: 10
 
 # Skill writes are staged for approval, and a new skill lands outside the vault: the vault is
 # written only through brain_tools.
@@ -98,6 +100,9 @@ skills:
   external_dirs: []
   write_approval: true
   create_dir: "{{ skills_dir }}"
+  # A skill is instructions, so a new one still waits for the owner: the agent does not propose
+  # them on its own, or every few conversations would end with an approval.
+  creation_nudge_interval: 0
 
 curator:
   enabled: false
@@ -105,8 +110,10 @@ curator:
 auxiliary:
   title_generation:
     enabled: false
+  # The pass after a conversation that saves what was learned: preferences, facts, habits.
   background_review:
-    enabled: false
+    enabled: true
+    provider: main
   compression:
     provider: main
   approval:

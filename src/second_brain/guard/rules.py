@@ -14,6 +14,8 @@ Action = Literal["allow", "ask", "block"]
 class Decision:
     action: Action
     reason: str
+    # Free text shown to the owner next to the reason, such as what the reviewer objected to.
+    detail: str = ""
 
 
 def decide(

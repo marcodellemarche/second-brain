@@ -10,6 +10,7 @@ exception, and a config the plugin cannot read stops the plugin, which the watch
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -35,7 +36,9 @@ from second_brain.guard.classify import (
 )
 from second_brain.guard.clock import now_line
 from second_brain.guard.config import GuardConfig
+from second_brain.guard.daily_reset import DailyReset
 from second_brain.guard.heartbeat import write_heartbeat
+from second_brain.guard.reviewer import Kind, Review, Reviewer, http_ask, private_markers
 from second_brain.guard.rules import Decision, decide
 from second_brain.guard.sanitize import sanitize_reply
 from second_brain.guard.session import SessionStore
@@ -57,6 +60,7 @@ VISION_TOOL = "vision_analyze"
 APPROVAL_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "web_search": ("query",),
     "research_enqueue": ("question",),
+    "memory": ("content", "new_text"),
     "archive_discard": ("path",),
     "notify": ("text",),
     "team_handoff": ("path",),
@@ -73,6 +77,7 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "web_search": "Ricerca sul web: {value}",
         "web_extract": "Lettura di questa pagina: {value}",
         "research_enqueue": "Ricerca in background su: {value}",
+        "memory": "Mi segno in memoria: {value}",
         "archive_discard": "Sposto nell'archivio degli scarti: {value}",
         "notify": "Messaggio che ti mando: {value}",
         "team_handoff": "Passo al brain del team questa nota: {value}",
@@ -88,6 +93,7 @@ APPROVAL_TEXTS: dict[str, dict[str, str]] = {
         "web_search": "Web search for: {value}",
         "web_extract": "Reading this page: {value}",
         "research_enqueue": "Background research on: {value}",
+        "memory": "I will remember: {value}",
         "archive_discard": "Moving to the discard folder: {value}",
         "notify": "Message I will send you: {value}",
         "team_handoff": "Handing this note over to the team brain: {value}",
@@ -112,6 +118,9 @@ APPROVAL_REASONS: dict[str, dict[str, str]] = {
         "visible action the user did not ask for": (
             "Te lo chiedo perché questa azione la vedono altre persone e non me l'hai chiesta tu."
         ),
+        "reviewer escalated": (
+            "Te lo chiedo perché il controllo automatico non è sicuro che sia innocua: {why}."
+        ),
         "tool requires approval": ("Te lo chiedo perché questo strumento richiede sempre un tuo permesso."),
         "tool is never allowed": "Questo strumento non è mai permesso.",
         "no rule applies": "Te lo chiedo perché nessuna regola copre questa chiamata.",
@@ -133,6 +142,7 @@ APPROVAL_REASONS: dict[str, dict[str, str]] = {
         "visible action the user did not ask for": (
             "I'm asking because other people will see this action and you did not ask for it."
         ),
+        "reviewer escalated": "I'm asking because the automatic check is not sure it is harmless: {why}.",
         "tool requires approval": "I'm asking because this tool always needs your permission.",
         "tool is never allowed": "This tool is never allowed.",
         "no rule applies": "I'm asking because no rule covers this call.",
@@ -140,6 +150,15 @@ APPROVAL_REASONS: dict[str, dict[str, str]] = {
     },
 }
 MAX_PENDING_VERDICTS = 256
+# Calls the reviewer decides instead of the owner. A memory write is reviewed even in a clean
+# session: the background review that writes memory runs in a session of its own.
+REVIEWED_SEARCHES = frozenset({"web_search"})
+MEMORY_TOOL = "memory"
+MAX_TAINTED_MEMORY_CHARS = 300
+# How Hermes wraps a reply and an attachment into the user message, which is not all the owner's.
+REPLY_PREFIX = "[Replying to"
+REPLY_END = '"]\n\n'
+ATTACHMENT_MARKER = "[The user sent"
 NO_VERDICT_MESSAGE = "brain_guard made no decision for this call, so it was not run. Try the call again."
 REMOTE_IMAGE_REASON = "remote image"
 REMOTE_IMAGE_MESSAGE = (
@@ -186,13 +205,16 @@ class Verdict:
 class Guard:
     """The hook callbacks and the state they share."""
 
-    def __init__(self, config: GuardConfig, store: SessionStore | None = None) -> None:
+    def __init__(
+        self, config: GuardConfig, store: SessionStore | None = None, reviewer: Reviewer | None = None
+    ) -> None:
         self.config = config
         self.store = store if store is not None else SessionStore()
         self.guard_dir = Path(config.guard_dir)
         self.guard_dir.mkdir(parents=True, exist_ok=True)
         self.audit = AuditLog(self.guard_dir / AUDIT_FILE)
         self.tool_classes = config.tool_classes()
+        self.reviewer = reviewer if reviewer is not None else _reviewer(config)
         self._heartbeat_stop = threading.Event()
         self._heartbeat_thread: threading.Thread | None = None
         self._approvals: dict[tuple[str, str], Verdict] = {}
@@ -251,6 +273,9 @@ class Guard:
             urls = _urls(user_message)
             if urls:
                 self.store.add_known_urls(session_id, urls)
+            own_words = _own_words(user_message)
+            if sender_id and platform and own_words:
+                self.store.note_owner_message(sender_id, own_words)
         state = self.store.get(session_id)
         self.audit.append(
             {
@@ -315,6 +340,7 @@ class Guard:
             self.store.mark_untrusted(session_id)
         if private:
             self.store.mark_private(session_id)
+            self.store.add_private_markers(session_id, private_markers(text))
 
         if tool_name in self.config.search_tools:
             note_search_result(self.store, session_id, len(_search_items(text)))
@@ -372,6 +398,7 @@ class Guard:
             self.config.search_tools,
         )
         verdict = self.evaluate(tool_name, call_args, session_id, budget=budget)
+        verdict = self.review(tool_name, call_args, session_id, verdict)
         self.audit_decision(tool_name, call_args, session_id, tool_call_id, verdict)
         if tool_name in self.config.search_tools and verdict.decision.action != "block":
             self.store.start_search(session_id)
@@ -462,6 +489,51 @@ class Guard:
             if decision.action == "ask" or tool_class.effect in MEMBER_EFFECTS:
                 decision, message = Decision("block", MEMBER_REASON), MEMBER_MESSAGE
         return Verdict(tool_class, autonomy, decision, untrusted, private, message)
+
+    def review(self, tool_name: str, args: dict[str, Any], session_id: str, verdict: Verdict) -> Verdict:
+        """Let the reviewer settle a call the owner would otherwise have to approve by hand."""
+        candidate = _reviewable(tool_name, args, verdict)
+        if candidate is None:
+            return verdict
+        kind, text = candidate
+        if self.reviewer is None:
+            return verdict
+        owner = self._owner(session_id)
+        untrusted, _private = self.store.flags(session_id)
+        if owner is None:
+            if kind != "memory":
+                return verdict
+            outcome = Review(False, "nobody's memory to write")
+        elif kind == "memory" and untrusted and _risky_memory(text):
+            outcome = Review(False, "a long note or a link, after reading text written by others")
+        else:
+            outcome = self.reviewer.review(
+                kind, text, self.store.owner_messages(owner), self.store.private_markers(session_id)
+            )
+        self.audit.append(
+            {
+                "event": "review",
+                "tool": tool_name,
+                "session": session_id,
+                "approved": outcome.approved,
+                "reason": outcome.reason,
+                "candidate": _short(text),
+            }
+        )
+        if outcome.approved:
+            decision = Decision("allow", "reviewer approved")
+        else:
+            decision = Decision("ask", "reviewer escalated", outcome.reason if outcome.shown else "")
+        return dataclasses.replace(verdict, decision=decision)
+
+    def _owner(self, session_id: str) -> str | None:
+        """Whose messages the reviewer reads. A colleague's call keeps the normal policy.
+
+        The background run that writes memory shares the conversation's session, so it has the
+        owner as sender too. A run with no sender has nobody whose memory it could be.
+        """
+        sender = self.store.sender(session_id)
+        return sender if sender in (*self.config.admin_senders, *self.config.approvers) else None
 
     def _is_member(self, session_id: str) -> bool:
         """A colleague of the owner: the sender comes from the platform, never from the model."""
@@ -573,6 +645,11 @@ def register(ctx: Any) -> None:
     config.check_approvals()
     guard = Guard(config)
     guard.start_heartbeat()
+    if config.daily_reset_hour is not None:
+        ctx.register_hook(
+            "pre_gateway_dispatch",
+            DailyReset(config.daily_reset_hour, config.timezone, config.admin_senders),
+        )
     guard.audit.append({"event": "loaded", "pid": os.getpid()})
     ctx.register_hook("pre_llm_call", guard.pre_llm_call)
     ctx.register_hook("pre_gateway_dispatch", guard.pre_gateway_dispatch)
@@ -584,6 +661,66 @@ def register(ctx: Any) -> None:
     ctx.register_hook("pre_tool_call", guard.stamp_guard)
     ctx.register_hook("transform_llm_output", guard.transform_llm_output)
     log.info("brain_guard loaded")
+
+
+def _reviewer(config: GuardConfig) -> Reviewer | None:
+    if config.reviewer is None:
+        return None
+    settings = config.reviewer
+    return Reviewer(http_ask(settings.url, settings.model, settings.timeout_seconds))
+
+
+def _reviewable(tool_name: str, args: dict[str, Any], verdict: Verdict) -> tuple[Kind, str] | None:
+    """What the reviewer reads for this call, or None when the call is not the reviewer's."""
+    if verdict.decision.action == "block":
+        return None
+    if tool_name in REVIEWED_SEARCHES and verdict.decision.reason == "rule of two":
+        return "web_search", str(args.get("query", ""))
+    if tool_name == MEMORY_TOOL and verdict.decision.action == "allow":
+        return "memory", _memory_change(args)
+    return None
+
+
+def _memory_change(args: dict[str, Any]) -> str:
+    """Every change the call makes, read the way Hermes reads it. Empty means "cannot tell".
+
+    Hermes runs `operations` only when the list is not empty, else the single call: anything
+    else would let a write hide behind an empty list.
+    """
+    operations = args.get("operations")
+    items = operations if isinstance(operations, list) and operations else [args]
+    lines: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            return ""
+        action = item.get("action")
+        new = str(item.get("content") or item.get("new_text") or "")
+        old = str(item.get("old_text") or "")
+        if action == "add" and new.strip():
+            lines.append(f"add: {new}")
+        elif action == "patch" and new.strip() and old.strip():
+            lines.append(f"replace {old!r} with {new!r}")
+        elif action == "remove" and old.strip():
+            lines.append(f"remove the entry containing {old!r}")
+        else:
+            return ""
+    return "\n".join(lines)
+
+
+def _risky_memory(text: str) -> bool:
+    """What a planted note would need: a link to send things to, or room for instructions."""
+    return bool(URL_RE.search(text)) or "@" in text or len(text) > MAX_TAINTED_MEMORY_CHARS
+
+
+def _own_words(message: str) -> str:
+    """The part of a chat message the owner typed: no quoted reply, no attachment text."""
+    if ATTACHMENT_MARKER in message:
+        return ""
+    if message.startswith(REPLY_PREFIX):
+        # The quoted text may contain the separator too: the last one is the real end.
+        cut = message.rfind(REPLY_END)
+        return message[cut + len(REPLY_END) :] if cut >= 0 else ""
+    return message
 
 
 def _is_forwarded(raw: Any) -> bool:
@@ -671,7 +808,7 @@ def _approval_text(
     a reason that depends on the session (the rule of two) is always kept.
     """
     reasons = APPROVAL_REASONS.get(language, APPROVAL_REASONS["en"])
-    reason = reasons.get(decision.reason) or reasons[""]
+    reason = (reasons.get(decision.reason) or reasons[""]).replace("{why}", decision.detail or "?")
     if template:
         lines = [render_approval(template, args)]
         return "\n".join(lines if decision.reason == "tool requires approval" else [*lines, reason])

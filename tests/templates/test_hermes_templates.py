@@ -103,10 +103,12 @@ def test_code_execution_and_the_other_bypass_toolsets_are_disabled(config: dict[
     assert {"cronjob", "connections", "catalog", "computer_use", "browser"} <= disabled
 
 
-def test_no_external_memory_provider_and_no_background_writers(config: dict[str, Any]) -> None:
+def test_memory_learns_by_itself_and_skills_still_wait_for_the_owner(config: dict[str, Any]) -> None:
     assert config["memory"]["provider"] == ""
+    assert config["memory"]["write_approval"] is False
+    assert config["auxiliary"]["background_review"]["enabled"] is True
+    assert config["skills"]["creation_nudge_interval"] == 0
     assert config["curator"]["enabled"] is False
-    assert config["auxiliary"]["background_review"]["enabled"] is False
 
 
 def test_skill_writes_are_staged_outside_the_vault(config: dict[str, Any]) -> None:
