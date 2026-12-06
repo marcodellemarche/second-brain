@@ -1,9 +1,8 @@
 # The only way out of a brain. Everything else is on an internal network with no gateway.
 #
-# This file is the real egress control. The terminal install denylist inside the guard is a
-# heuristic and stays one: pipx, npx, a base64-encoded installer and a plain `curl | sh` all walk
-# around it. What a command cannot walk around is a proxy that refuses the connection, so package
-# registries are denied by name below and only the hosts a feature needs are allowed.
+# This file is the real egress control: a proxy that refuses the connection cannot be talked
+# around, so package registries are denied by name below and only the hosts a feature needs are
+# allowed.
 #
 # `sb init` renders {{ egress_hosts }} from the model endpoint host, api.telegram.org, and the
 # ToolSpec.hosts of the tools this instance enabled. A host nobody enabled is not on the list.

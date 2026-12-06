@@ -23,7 +23,7 @@ model_gate ── reverse proxy in front of the model endpoint: holds the API ke
 watchdog ── tells the gate whether the brain_guard heartbeat is fresh; holds no Docker socket
 ```
 
-Security model, short version: assume a prompt injection will eventually convince the model. Limit what it can do afterwards with structure (read-only mounts, no credentials in Hermes, egress filtering, terminal in a separate container), then with deterministic rules in code (brain_guard, brain_tools), never with prompts. Classifier-style "injection detection" is never a control.
+Security model, short version: assume a prompt injection will eventually convince the model. Limit what it can do afterwards with structure (read-only mounts, no credentials in Hermes, egress filtering, no shell, file tools in a separate container), then with deterministic rules in code (brain_guard, brain_tools), never with prompts. Classifier-style "injection detection" is never a control.
 
 ## Core concepts (use these names everywhere)
 

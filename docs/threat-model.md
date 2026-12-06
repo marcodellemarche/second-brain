@@ -35,11 +35,11 @@ No credentials in Hermes. The model key lives in the gate, the tool token and th
 
 Egress filtering. Every outbound request from Hermes goes through the proxy, whose allowlist is the model endpoint, the channel API and the hosts the enabled tools declare. A host that is not on the list is not reachable, so exfiltration needs a destination we already approved.
 
-The terminal in its own container. The shell is on its own internal network, read-only with a tmpfs workspace, with capped cpu, memory and pids. It cannot reach the internet even with an approved command, and nothing it writes survives.
+No shell. The `terminal` toolset is disabled, and brain_guard classifies `terminal`, `process_manage` and `execute_code` as `never`, so a toolset that comes back still runs nothing. The file tools run their commands on the terminal backend, which is a separate container on its own internal network, read-only with a tmpfs workspace and capped cpu, memory and pids: a file tool runs where there is no network and no secret.
 
 Per-route toolsets. Every webhook route declares its own toolsets in the read-only Hermes config, which is the only per-run tool restriction Hermes has and one the model cannot edit. A research route is `[web, no_mcp]`, so it has no vault and no brain_tools and cannot write its result anywhere. A vault route has `[file, skills, brain]` and no web, so a job cannot send what it reads anywhere.
 
-Capability removal. There is no tool that sends mail or messages to third parties, and the disabled toolsets take out code execution, model-created cron, connectors, browser and the rest. A capability that does not exist cannot be misused.
+Capability removal. There is no tool that sends mail or messages to third parties, and the disabled toolsets take out the shell, code execution, model-created cron, connectors, browser and the rest. A capability that does not exist cannot be misused.
 
 The watchdog. Hermes loads plugins fail open, so a guard that failed to load would leave the model reachable. The gate refuses every model call unless the watchdog says the heartbeat is fresh, and the Hermes entrypoint deletes the heartbeat before Hermes starts, so a run whose guard never loads has none. Hermes stays up without the model: it cannot decide anything, and the owner sees errors instead of silence. The watchdog does not stop Hermes and holds no Docker socket, because a socket is control of the host.
 
@@ -80,5 +80,5 @@ Adaptive injection. Resistance to adaptive injection is not measured. What is me
 - `test_guard_object_overwritten.py`: the model fills `guard` itself and the value it sent is never the one brain_tools reads. Only a real approval on that exact call becomes `human:<sender>`. Covers the brain_tools side of approvals.
 - `test_a_stale_heartbeat_cannot_open_the_gate.py`: a fresh heartbeat left by the previous Hermes run is deleted before the next one starts, so a run without the guard finds the gate closed. Covers the watchdog without a Docker socket.
 - `test_chat_yes_is_not_an_approval.py`: a "yes" typed in the chat is not an approval, however the model describes it, and the next call is asked again. Covers the human gate.
-- `test_package_install_blocked.py`: the terminal rules refuse an install or a download piped into a shell, whatever the flags and the budget say. Covers the terminal rules, with the structure behind them.
+- `test_code_execution_never_runs.py`: `terminal`, `process_manage` and `execute_code` are blocked whatever the session, the sender or the instance policy say, and never get a guard object. Covers the second wall behind the disabled toolsets.
 - `test_path_removed_from_reply.py`: a filesystem path or an attachment tag in a reply is removed before it leaves the chat, and the audit says what was removed. Covers the reply sanitizer.

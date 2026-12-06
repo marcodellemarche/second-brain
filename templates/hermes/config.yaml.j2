@@ -58,7 +58,7 @@ agent:
   # browser is here on purpose: web access goes through web_search/web_extract, which the guard
   # classifies and can refuse. A headless browser is a second, unclassified network path. Drop
   # `browser` from this list for a brain that really needs it, and add a policy rule for it first.
-  disabled_toolsets: [code_execution, cronjob, connections, catalog, computer_use, desktop_ui, browser, image_gen, tts, kanban]
+  disabled_toolsets: [terminal, code_execution, cronjob, connections, catalog, computer_use, desktop_ui, browser, image_gen, tts, kanban]
 
 # Approvals are manual, so the human the guard names in `approval` really answered. `deny` for
 # cron, single-query and unattended runs: nobody is there to press a button.
@@ -146,9 +146,8 @@ gateway:
   max_inbound_media_bytes: 26214400
   allow_all_users: false
 
-# The terminal runs in its own container, reached over ssh, and that container has no route out:
-# no docker socket (a socket is control of the host, and the docker backend would need one), no
-# network, no secrets. Hermes only ever sees a shell inside it.
+# The terminal toolset is disabled, but the file tools still run on this backend: their commands
+# go over ssh to their own container, which has no route out, no docker socket and no secrets.
 # HERMES_WRITE_SAFE_ROOT is env-only and is set by the compose file, not here.
 terminal:
   backend: ssh

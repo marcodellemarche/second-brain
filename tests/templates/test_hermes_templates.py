@@ -99,7 +99,7 @@ def test_approvals_are_manual_and_keep_the_slash_confirm(config: dict[str, Any])
 
 def test_code_execution_and_the_other_bypass_toolsets_are_disabled(config: dict[str, Any]) -> None:
     disabled = set(config["agent"]["disabled_toolsets"])
-    assert "code_execution" in disabled
+    assert {"terminal", "code_execution"} <= disabled
     assert {"cronjob", "connections", "catalog", "computer_use", "browser"} <= disabled
 
 
@@ -520,3 +520,10 @@ def test_a_brain_without_members_keeps_its_one_person() -> None:
     soul = render(TEMPLATES / "SOUL.md.j2", VALUES)
     assert "is the only person you talk to" in soul
     assert "## Colleagues" not in render(TEMPLATES / "USER.md.j2", VALUES)
+
+
+def test_no_platform_or_route_gets_a_shell(config: dict[str, Any]) -> None:
+    routes = config["platforms"]["webhook"]["extra"]["routes"]
+    lists = [*config["platform_toolsets"].values(), *(route["toolsets"] for route in routes.values())]
+    for toolsets in lists:
+        assert not {"terminal", "code_execution"} & set(toolsets)

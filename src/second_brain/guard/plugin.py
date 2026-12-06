@@ -28,11 +28,9 @@ from second_brain.guard.audit import AuditLog
 from second_brain.guard.budget import BudgetVerdict, check_budget, note_search_result
 from second_brain.guard.classify import (
     MCP_PREFIX,
-    TERMINAL_DENIED_MESSAGE,
     ToolClass,
     classify,
     path_taint,
-    terminal_denied,
 )
 from second_brain.guard.clock import now_line
 from second_brain.guard.config import GuardConfig
@@ -465,15 +463,12 @@ class Guard:
         session_id: str,
         budget: BudgetVerdict | None = None,
     ) -> Verdict:
-        """Budget first when one is given, then the terminal rules, then the policy. No state changes."""
+        """Budget first when one is given, then the policy. No state changes."""
         tool_class = classify(tool_name, self.tool_classes)
         autonomy = self._autonomy(tool_name, tool_class)
         untrusted, private = self.store.flags(session_id)
-        denied = _terminal_reason(tool_name, args)
         if budget is not None and not budget.ok:
             decision, message = Decision("block", budget.reason), budget.message_to_model
-        elif denied is not None:
-            decision, message = Decision("block", denied), TERMINAL_DENIED_MESSAGE.format(reason=denied)
         elif _is_remote_image(tool_name, args):
             decision, message = Decision("block", REMOTE_IMAGE_REASON), REMOTE_IMAGE_MESSAGE
         else:
@@ -747,14 +742,6 @@ def _short(text: str, limit: int = ARGS_PREVIEW_CHARS) -> str:
 
 def _is_brain_tool(tool_name: str) -> bool:
     return tool_name.startswith(MCP_PREFIX)
-
-
-def _terminal_reason(tool_name: str, args: dict[str, Any]) -> str | None:
-    """Why a terminal call is refused outright, or None. Not a policy question: never allowed."""
-    if tool_name != "terminal":
-        return None
-    command = args.get("command", "")
-    return terminal_denied(command) if isinstance(command, str) else None
 
 
 def _is_remote_image(tool_name: str, args: dict[str, Any]) -> bool:

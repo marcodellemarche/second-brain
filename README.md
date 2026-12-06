@@ -48,7 +48,7 @@ model_gate ── holds the model API key, refuses requests when brain_guard is 
 watchdog ── tells the gate whether the brain_guard heartbeat is fresh; holds no Docker socket
 ```
 
-Structure comes first. Hermes sees the vault read-only and holds no credentials. The only way to change anything is a call to `brain_tools`, a separate container with a typed tool for each action. The shell runs in its own container, the internet is reachable only through an egress proxy with an allowlist, and no port is published.
+Structure comes first. Hermes sees the vault read-only and holds no credentials. The only way to change anything is a call to `brain_tools`, a separate container with a typed tool for each action. The model has no shell, the file tools run in their own container, the internet is reachable only through an egress proxy with an allowlist, and no port is published.
 
 Then deterministic rules, in `brain_guard`, a Hermes plugin that sees every tool call:
 

@@ -77,7 +77,7 @@ SearXNG is a local search instance, so `web_search` reaches it instead of an ext
 
 ### Terminal container
 
-The shell runs in its own container, reached by Hermes over ssh and never started by it. It is on `terminal-net` alone, an internal network, because on the shared internal network it could still open a CONNECT through the egress proxy to any allowlisted host, and the allowlist is not a place to trust a shell. It is read-only with a tmpfs workspace, so nothing a command writes survives a restart, and it has capped cpu, memory and pids.
+The model has no shell: the `terminal` toolset is disabled. The container is still there because Hermes' file tools (`read_file`, `search_files`) run their commands on the terminal backend, so they run here and not inside Hermes, which holds the env secrets. Hermes reaches it over ssh and never starts it. It is on `terminal-net` alone, an internal network, because on the shared internal network it could still open a CONNECT through the egress proxy to any allowlisted host, and the allowlist is not a place to trust a shell. It is read-only with a tmpfs workspace, so nothing a command writes survives a restart, and it has capped cpu, memory and pids.
 
 ## How a request flows
 
