@@ -314,14 +314,26 @@ def test_external_tool_allowed_for_a_url_the_user_typed(guard: plugin.Guard) -> 
     guard.store.mark_untrusted("s1")
     guard.store.mark_private("s1")
     assert (
-        guard.pre_tool_call(tool_name="web_extract", args={"url": "https://example.com/a"}, session_id="s1")
+        guard.pre_tool_call(
+            tool_name="browser_navigate", args={"url": "https://example.com/a"}, session_id="s1"
+        )
         is None
     )
     decision = guard.pre_tool_call(
-        tool_name="web_extract", args={"url": "https://example.com/other"}, session_id="s1"
+        tool_name="browser_navigate", args={"url": "https://example.com/other"}, session_id="s1"
     )
     assert decision is not None
     assert decision["action"] == "approve"
+
+
+def test_web_extract_is_blocked_with_a_message_that_points_to_the_search(guard: plugin.Guard) -> None:
+    guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message="read https://example.com/a")
+    decision = guard.pre_tool_call(
+        tool_name="web_extract", args={"urls": ["https://example.com/a"]}, session_id="s1"
+    )
+    assert decision is not None
+    assert decision["action"] == "block"
+    assert "web_search results" in decision["message"]
 
 
 def test_visible_tool_asks_when_not_literal(guard: plugin.Guard) -> None:

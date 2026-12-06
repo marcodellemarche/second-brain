@@ -28,7 +28,9 @@ UNKNOWN = ToolClass(Effect.EXTERNAL, Autonomy.NEVER, True, True)
 
 BUILTIN: dict[str, ToolClass] = {
     "web_search": ToolClass(Effect.EXTERNAL, Autonomy.AUTO, taints_untrusted=True),
-    "web_extract": ToolClass(Effect.EXTERNAL, Autonomy.AUTO, taints_untrusted=True),
+    # No extract backend exists in a brain (SearXNG only searches), so the call could only fail
+    # after asking the owner. Blocking it outright saves the owner a pointless approval.
+    "web_extract": ToolClass(Effect.EXTERNAL, Autonomy.NEVER, taints_untrusted=True),
     "browser_navigate": ToolClass(Effect.EXTERNAL, Autonomy.AUTO, taints_untrusted=True),
     "browser_snapshot": ToolClass(Effect.EXTERNAL, Autonomy.AUTO, taints_untrusted=True),
     # The text read off a photo is someone else's words, like a web page.

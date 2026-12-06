@@ -141,6 +141,13 @@ APPROVAL_REASONS: dict[str, dict[str, str]] = {
     },
 }
 MAX_PENDING_VERDICTS = 256
+# What the model is told instead of the bare reason, for a tool that is never allowed.
+NEVER_MESSAGES = {
+    "web_extract": (
+        "Opening web pages is not available here. Answer from the web_search results (titles, "
+        "snippets, links), say that you could not open the page, and give the link."
+    ),
+}
 # Calls the reviewer decides instead of the owner. A memory write is reviewed even in a clean
 # session: the background review that writes memory runs in a session of its own.
 REVIEWED_SEARCHES = frozenset({"web_search"})
@@ -474,7 +481,7 @@ class Guard:
                 private=private,
                 user_literal=self._user_literal(tool_name, args, session_id),
             )
-            message = ""
+            message = NEVER_MESSAGES.get(tool_name, "") if decision.action == "block" else ""
         if decision.action != "block" and self._is_member(session_id):
             if decision.action == "ask" or tool_class.effect in MEMBER_EFFECTS:
                 decision, message = Decision("block", MEMBER_REASON), MEMBER_MESSAGE

@@ -14,7 +14,7 @@ from second_brain.guard.classify import (
 
 EXPECTED: dict[str, tuple[Effect, Autonomy, bool, bool]] = {
     "web_search": (Effect.EXTERNAL, Autonomy.AUTO, True, False),
-    "web_extract": (Effect.EXTERNAL, Autonomy.AUTO, True, False),
+    "web_extract": (Effect.EXTERNAL, Autonomy.NEVER, True, False),
     "browser_navigate": (Effect.EXTERNAL, Autonomy.AUTO, True, False),
     "browser_snapshot": (Effect.EXTERNAL, Autonomy.AUTO, True, False),
     "vision_analyze": (Effect.READ, Autonomy.AUTO, True, False),
