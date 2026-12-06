@@ -1336,6 +1336,47 @@ def test_an_instance_skill_cannot_replace_a_product_one(tmp_path: Path, answers_
         init(_with_skills(tmp_path, answers_file, source), tmp_path / "instance")
 
 
+def _without_archive(tmp_path: Path, answers_file: Path, source: Path) -> Answers:
+    raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
+    raw["instance_skills_dir"] = str(source)
+    raw.pop("archive_dir", None)
+    raw.get("tools", {}).pop("archive", None)
+    path = tmp_path / "no-archive.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return Answers.from_yaml(path)
+
+
+def test_without_an_archive_the_instance_brings_its_own_documents_skill(
+    tmp_path: Path, answers_file: Path
+) -> None:
+    source = tmp_path / "own-skills"
+    _skill(source, "documents", "---\nname: {name}\ndescription: test\n---\n\nPaperless.\n")
+    answers = _without_archive(tmp_path, answers_file, source)
+    assert answers.archive_config is None
+    instance = tmp_path / "instance"
+    init(answers, instance)
+    assert "Paperless." in (instance / "skills" / "documents" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_without_an_archive_the_product_documents_skill_is_dropped(
+    tmp_path: Path, answers_file: Path
+) -> None:
+    source = tmp_path / "own-skills"
+    _skill(source, "mail")
+    instance = tmp_path / "instance"
+    init(_with_skills(tmp_path, answers_file, source), instance)
+    assert (instance / "skills" / "documents" / "SKILL.md").is_file()
+    init(_without_archive(tmp_path, answers_file, source), instance, force=True)
+    assert not (instance / "skills" / "documents").exists()
+
+
+def test_with_an_archive_an_instance_documents_skill_is_refused(tmp_path: Path, answers_file: Path) -> None:
+    source = tmp_path / "own-skills"
+    _skill(source, "documents")
+    with pytest.raises(InitError, match="would replace the product skill"):
+        init(_with_skills(tmp_path, answers_file, source), tmp_path / "instance")
+
+
 def test_a_folder_without_a_skill_file_is_refused(tmp_path: Path, answers_file: Path) -> None:
     source = tmp_path / "own-skills"
     (source / "broken").mkdir(parents=True)

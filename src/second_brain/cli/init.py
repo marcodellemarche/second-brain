@@ -131,9 +131,10 @@ def init(answers: Answers, instance_dir: Path, *, force: bool = False) -> InitRe
         _write(target, content)
         result.created.append(relative)
     os.chmod(instance / OWNERS_SCRIPT, OWNERS_MODE)
-    _copy_skills(instance, result)
+    skipped = feature_skills_off(answers)
+    _copy_skills(instance, result, skipped)
     if answers.instance_skills_dir is not None:
-        _copy_instance_skills(answers.instance_skills_dir, instance, result)
+        _copy_instance_skills(answers.instance_skills_dir, instance, result, skipped)
 
     _ensure_host_dirs(answers)
     if not result.vault_skipped:
@@ -226,16 +227,31 @@ def _copy_vault(answers: Answers, result: InitResult) -> None:
     result.vault_created = True
 
 
-def _copy_skills(instance: Path, result: InitResult) -> None:
+def feature_skills_off(answers: Answers) -> frozenset[str]:
+    """Product skills that only make sense with a feature this brain has turned off.
+
+    An instance may bring its own skill under one of these names, for example a `documents`
+    skill for a document store of its own.
+    """
+    return frozenset({"documents"}) if answers.archive_config is None else frozenset()
+
+
+def _copy_skills(instance: Path, result: InitResult, skipped: frozenset[str] = frozenset()) -> None:
     """Copy the product skills into the instance, overwriting whatever is there.
 
     They are product code, not user data, so a rerun refreshes them: compose mounts the folder
     read-only into Hermes, which is what keeps a skill write approved from the chat away from them.
     """
     source = TEMPLATES.parent / SKILLS_DIR
+    for name in skipped:
+        stale = instance / SKILLS_DIR / name
+        if stale.exists():
+            shutil.rmtree(stale)
     copied = 0
     for path in sorted(source.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if path.relative_to(source).parts[0] in skipped:
             continue
         relative = Path(SKILLS_DIR) / path.relative_to(source)
         target = instance / relative
@@ -246,7 +262,9 @@ def _copy_skills(instance: Path, result: InitResult) -> None:
         result.created.append(f"{SKILLS_DIR}/")
 
 
-def _copy_instance_skills(source: Path, instance: Path, result: InitResult) -> None:
+def _copy_instance_skills(
+    source: Path, instance: Path, result: InitResult, skipped: frozenset[str] = frozenset()
+) -> None:
     """Copy the skills this instance brings, next to the product ones.
 
     They are the instance's own code, so a rerun refreshes them like the product skills: compose
@@ -263,7 +281,7 @@ def _copy_instance_skills(source: Path, instance: Path, result: InitResult) -> N
         skill = folder / "SKILL.md"
         if not skill.is_file():
             raise InitError(f"{folder.name} has no SKILL.md")
-        if (TEMPLATES.parent / SKILLS_DIR / folder.name).is_dir():
+        if (TEMPLATES.parent / SKILLS_DIR / folder.name).is_dir() and folder.name not in skipped:
             raise InitError(
                 f"the instance skill {folder.name} would replace the product skill of the same name"
             )
