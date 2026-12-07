@@ -201,3 +201,32 @@ def test_types_and_extensions_map_to_kinds_and_anything_else_is_refused() -> Non
         with pytest.raises(ReaderError) as refused:
             refused_call()
         assert refused.value.code == "unsupported_type"
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-16-le", "utf-16-be"])
+@pytest.mark.parametrize(
+    "dtd",
+    [
+        '<!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;">]>',
+        '<!DOCTYPE w SYSTEM "http://example.com/x.dtd">',
+        "<!DOCTYPE w>",
+    ],
+)
+def test_a_dtd_is_refused_in_any_encoding(encoding: str, dtd: str) -> None:
+    declared = "UTF-16" if encoding.startswith("utf-16") else "UTF-8"
+    xml = (
+        f'<?xml version="1.0" encoding="{declared}"?>{dtd}'
+        f"<w:document {W}><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>"
+    )
+    payload = xml.encode(encoding)
+    if encoding in ("utf-16-le", "utf-16-be"):
+        payload = ("﻿" + xml).encode(encoding)
+    with pytest.raises(ReaderError) as refused:
+        extract(make_zip({"word/document.xml": payload}), "docx")
+    assert refused.value.code == "bad_document"
+
+
+def test_a_utf16_document_without_a_dtd_is_read() -> None:
+    body = "<w:body><w:p><w:r><w:t>Ciao</w:t></w:r></w:p></w:body>"
+    xml = f'<?xml version="1.0" encoding="UTF-16"?><w:document {W}>{body}</w:document>'
+    assert extract(make_zip({"word/document.xml": xml.encode("utf-16")}), "docx").text == "Ciao"

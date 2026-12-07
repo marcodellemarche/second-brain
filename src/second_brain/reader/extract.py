@@ -3,8 +3,8 @@
 HTML, plain text, PDF, DOCX and EPUB, nothing else. HTML is read with the standard library parser:
 scripts, styles, navigation, forms and hidden elements are dropped, and the `<article>` or `<main>`
 part wins when it holds most of the words. The two zip formats are read with hard limits on the
-number of entries and on what may be unpacked, and their XML is refused when it declares a DTD, so
-an entity bomb never reaches the parser.
+number of entries and on what may be unpacked, and their XML is refused as soon as the parser meets
+a DTD or an entity declaration, whatever the encoding, so an entity bomb never expands.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
+from xml.parsers import expat
 
 from second_brain.reader import MAX_CHARS, ReaderError
 
@@ -124,7 +125,6 @@ _BLOCK = frozenset(
 _MAIN = frozenset({"article", "main"})
 _HIDDEN_STYLE = re.compile(r"display:\s*none|visibility:\s*hidden", re.IGNORECASE)
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_.:-]+)""", re.IGNORECASE)
-_DTD = re.compile(rb"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _DC_TITLE = "{http://purl.org/dc/elements/1.1/}title"
 
@@ -333,9 +333,26 @@ class _Unzipped:
 
 
 def _xml(data: bytes) -> ET.Element:
-    if _DTD.search(data):
-        raise ReaderError("bad_document", "the document declares a DTD, which is refused")
-    return ET.fromstring(data)
+    """Parse with expat directly, so a DTD is refused by the parser and not by a byte pattern."""
+    builder = ET.TreeBuilder()
+    parser = expat.ParserCreate(namespace_separator="}")
+
+    def refuse(*_args: object) -> None:
+        raise ReaderError("bad_document", "the document declares a DTD or an entity, which is refused")
+
+    def name(raw: str) -> str:
+        return "{" + raw if "}" in raw else raw
+
+    parser.StartDoctypeDeclHandler = refuse
+    parser.EntityDeclHandler = refuse
+    parser.UnparsedEntityDeclHandler = refuse
+    parser.StartElementHandler = lambda tag, attrs: builder.start(
+        name(tag), {name(key): value for key, value in attrs.items()}
+    )
+    parser.EndElementHandler = lambda tag: builder.end(name(tag))
+    parser.CharacterDataHandler = builder.data
+    parser.Parse(data, True)
+    return builder.close()
 
 
 def _docx(data: bytes, _charset: str | None) -> tuple[str, str]:
