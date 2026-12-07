@@ -10,10 +10,17 @@ dependencies = [
     "mcp>=1.20,<2",
 ]
 
+[project.optional-dependencies]
+# Only the reader image installs this: the PDF parser stays out of every other container.
+reader = [
+    "pypdf>=6,<7",
+]
+
 [dependency-groups]
 dev = [
     "pytest",
     "ruff",
+    "second-brain[reader]",
 ]
 
 [project.scripts]
