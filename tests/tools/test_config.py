@@ -87,6 +87,7 @@ def _full(vault_root: Path, tmp_path: Path) -> dict[str, Any]:
             "root": str(tmp_path / "archive"),
             "inbox_media_dir": str(tmp_path / "media"),
         },
+        "reader": {"attachment_dirs": [str(tmp_path / "media")]},
     }
 
 
@@ -248,6 +249,8 @@ def test_full_registry_has_every_group(
         "archive_categories",
         "archive_store",
         "archive_discard",
+        "read_link",
+        "read_document",
     }
 
 
@@ -299,6 +302,8 @@ def test_the_shipped_specs_declare_their_taints(
     assert taints.pop("vault_log") == (False, True)
     assert taints.pop("todo_list") == (False, True)
     assert taints.pop("calendar_list") == (True, True)
+    assert taints.pop("read_link") == (True, False)
+    assert taints.pop("read_document") == (True, False)
     assert set(taints.values()) == {(False, False)}
 
 

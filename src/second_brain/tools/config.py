@@ -32,6 +32,7 @@ from second_brain.tools.core_vault import vault_tools
 from second_brain.tools.links import LinkConfig, link_tools
 from second_brain.tools.memory_export import MemoryExportConfig
 from second_brain.tools.notify import NotifyConfig, notify_tools
+from second_brain.tools.reader import ReaderConfig, reader_tools
 from second_brain.tools.registry import ExtensionError, ExtensionSettings, Registry, Tool
 from second_brain.tools.remote import RemoteConfig
 from second_brain.tools.todos import todo_tools
@@ -126,6 +127,8 @@ class ToolsConfig(BaseModel):
     links: LinkConfig | None = None
     archive: ArchiveConfig | None = None
     notify: NotifyConfig | None = None
+    # The reader container, for read_link and read_document. Absent, neither tool exists.
+    reader: ReaderConfig | None = None
     # The repo the vault is published into, and what is merged there. Absent, nothing syncs.
     remote: RemoteConfig | None = None
     # A read-only copy of the brain's own memory, written to one vault page. Absent, no copy.
@@ -265,6 +268,8 @@ def _optional_tools(config: ToolsConfig, backend: CalendarBackend | None) -> lis
         tools.extend(archive_tools(config.archive))
     if config.notify is not None:
         tools.extend(notify_tools(config.notify, config.vault.root))
+    if config.reader is not None:
+        tools.extend(reader_tools(config.reader))
     return tools
 
 
