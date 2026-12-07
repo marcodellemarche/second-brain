@@ -126,14 +126,34 @@ def test_a_file_name_in_a_quoted_text_from_someone_else_counts_only_from_the_own
 @pytest.mark.parametrize(
     ("message", "name"),
     [
-        ("saved at ~/.hermes/cache/documents/doc_1_notes.txt.", "doc_1_notes.txt"),
-        ("(see /opt/data/cache/images/img_2.jpg)", "img_2.jpg"),
-        ("`~/.hermes/cache/audio/audio_3.ogg`", "audio_3.ogg"),
+        ("saved at ~/.hermes/cache/documents/doc_0a1b2c3d4e5f_notes.txt.", "doc_0a1b2c3d4e5f_notes.txt"),
+        ("(see /opt/data/cache/images/img_0a1b2c3d4e5f.jpg)", "img_0a1b2c3d4e5f.jpg"),
+        ("`~/.hermes/cache/audio/audio_0a1b2c3d4e5f.ogg`", "audio_0a1b2c3d4e5f.ogg"),
         (_message(SENT), SENT),
+        (
+            "It is saved at: ~/.hermes/cache/documents/"
+            "doc_ffb4ddcd80e7_Contratto Renda Porto Assinado Anexo.pdf. "
+            "Its text is not inlined here (it's a binary format such as PDF or DOCX).",
+            "doc_ffb4ddcd80e7_Contratto Renda Porto Assinado Anexo.pdf",
+        ),
+        (
+            "It is saved at: ~/.hermes/cache/documents/doc_47fadb546c3c_gNB Operations (1).docx. Its text",
+            "doc_47fadb546c3c_gNB Operations (1).docx",
+        ),
+        (
+            "[If you need a closer look, use vision_analyze with image_url: "
+            "/opt/data/cache/images/img_f516750c2981.jpg ~]",
+            "img_f516750c2981.jpg",
+        ),
     ],
 )
 def test_the_saved_name_is_read_from_what_hermes_says(message: str, name: str) -> None:
     assert name in plugin._saved_attachments(message)
+
+
+def test_the_saved_name_never_takes_the_rest_of_the_sentence() -> None:
+    names = plugin._saved_attachments(_message(SENT) + " Its text is not inlined here.")
+    assert names == {SENT}
 
 
 def test_a_path_with_a_folder_never_becomes_a_name() -> None:

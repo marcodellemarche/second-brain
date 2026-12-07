@@ -176,8 +176,13 @@ ATTACHMENT_MESSAGE = (
 ATTACHMENT_MEMBER_MESSAGE = (
     "Blocked: only the owner or an approver can hand a file to this tool. Tell them to ask the owner."
 )
-# Where Hermes says it saved an attachment: `.../cache/documents/doc_..._Lease.pdf`.
-SAVED_ATTACHMENT_RE = re.compile(r"cache/[a-z]+/([^\n\"'`<>\[\]/\\]+)")
+# Where Hermes says it saved an attachment: `.../cache/documents/doc_<12 hex>_Lease (1).pdf. Its
+# text...` or `.../cache/images/img_<12 hex>.jpg ~]`. The name may hold spaces, so it ends at
+# its extension, before the sentence goes on.
+SAVED_ATTACHMENT_RE = re.compile(
+    r"cache/[a-z]+/((?:doc|img|audio|voice|video)_[0-9a-f]{12}[^\n\"'`<>\[\]/\\]*?\.[A-Za-z0-9]{2,5})"
+    r"(?=[\s.,;:)\]~`'\"]|$)"
+)
 OWNER_URLS_REASON = "a link the owner did not type"
 OWNER_URLS_MESSAGE = (
     "Blocked: this tool opens only a link the owner typed in this chat, exactly as typed. A link "
@@ -782,14 +787,8 @@ def _own_words(message: str) -> str:
 
 
 def _saved_attachments(message: str) -> set[str]:
-    """The file names Hermes says it saved for this message. A name with spaces is kept whole and
-    also cut at its first space, because what follows the path on the line is not known."""
-    names: set[str] = set()
-    for match in SAVED_ATTACHMENT_RE.finditer(message):
-        whole = match.group(1).strip().rstrip(".,;:)")
-        first = whole.split()[0].rstrip(".,;:)") if whole.split() else ""
-        names.update(name for name in (whole, first) if name and name not in (".", ".."))
-    return names
+    """The file names Hermes says it saved for this message."""
+    return {match.group(1) for match in SAVED_ATTACHMENT_RE.finditer(message)}
 
 
 def _is_forwarded(raw: Any) -> bool:
