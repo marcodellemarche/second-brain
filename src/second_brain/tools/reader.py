@@ -12,8 +12,8 @@ no path: the note is either whole or not there.
 
 `read_link` is `external` and the guard runs it only for a URL the owner typed in this chat
 (`user_urls_only`). `read_document` reads the attachment the guard staged, by bare file name, like
-`archive_store`, and it writes, so it is `internal`. Both results are text written by someone else,
-so both taint the session.
+`archive_store`, and it writes, so it is `internal`. Both results are text written by someone else;
+a document can also be the owner's contract or ID, so it marks the session private too.
 
 Error codes are the reader's (`bad_url`, `blocked_address`, `unsupported_type`, `too_large`,
 `timeout`, `no_text`, ...) plus `not_found`, `unreachable` and `bad_response` from this side.
@@ -277,6 +277,7 @@ def reader_tools(
                 effect=Effect.INTERNAL,
                 autonomy=Autonomy.AUTO,
                 taints_untrusted=True,
+                taints_private=True,
                 takes_attachment=True,
             ),
             handler=read_document,

@@ -294,7 +294,7 @@ def test_the_specs_say_what_the_guard_needs_to_know(tmp_path: Path, vault: Vault
         "effect": "internal",
         "autonomy": "auto",
         "taints_untrusted": True,
-        "taints_private": False,
+        "taints_private": True,
         "attachment": True,
     }
     link = registry.get("read_link").spec

