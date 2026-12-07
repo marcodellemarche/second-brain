@@ -32,6 +32,7 @@ types:
   capture: something captured and not processed yet, still in the inbox
   call: note of a call, with a link to its transcript
   transcript: full transcript of a call
+  source: full text of a link or a document, kept as it arrived
   topic: topic page, updated from calls
   knowledge: knowledge page about a domain
   idea: an idea, with its state

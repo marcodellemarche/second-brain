@@ -32,6 +32,7 @@ types:
   capture: cattura da elaborare, ancora in inbox
   call: nota di una call, con il link al trascritto
   transcript: trascritto completo di una call
+  source: testo completo di un link o di un documento, così come è arrivato
   topic: scheda per argomento, aggiornata dalle call
   knowledge: pagina di conoscenza su un dominio
   idea: idea, con il suo stato
