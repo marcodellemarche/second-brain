@@ -1086,3 +1086,37 @@ def test_the_current_time_follows_the_trip_in_the_profile(tmp_path: Path, hermes
     )
     answer = plugin.Guard(config).pre_llm_call(session_id="s1", sender_id="admin-1")
     assert answer["context"].endswith("(Europe/Rome).")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "see https://en.wikipedia.org/wiki/Raft_(algorithm)",
+            "https://en.wikipedia.org/wiki/Raft_(algorithm)",
+        ),
+        (
+            "see https://en.wikipedia.org/wiki/Raft_(algorithm).",
+            "https://en.wikipedia.org/wiki/Raft_(algorithm)",
+        ),
+        (
+            "(see https://en.wikipedia.org/wiki/Raft_(algorithm))",
+            "https://en.wikipedia.org/wiki/Raft_(algorithm)",
+        ),
+        ("(see https://example.com/a), then", "https://example.com/a"),
+        ("[docs](https://example.com/a_(b)_c).", "https://example.com/a_(b)_c"),
+        ("go to https://example.com/a, now", "https://example.com/a"),
+        ("is it https://example.com/a?", "https://example.com/a"),
+        ('"https://example.com/a!"', "https://example.com/a"),
+    ],
+)
+def test_urls_keep_balanced_parentheses_and_drop_closing_punctuation(text: str, expected: str) -> None:
+    assert plugin._urls(text) == {expected}
+
+
+def test_a_typed_url_with_parentheses_is_literal_for_the_browser(guard: plugin.Guard) -> None:
+    url = "https://en.wikipedia.org/wiki/Raft_(algorithm)"
+    guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message=f"read {url}.")
+    guard.store.mark_untrusted("s1")
+    guard.store.mark_private("s1")
+    assert guard.pre_tool_call(tool_name="browser_navigate", args={"url": url}, session_id="s1") is None

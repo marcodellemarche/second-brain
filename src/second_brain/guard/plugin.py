@@ -182,7 +182,9 @@ FORWARD_NOTE: dict[str, str] = {
 # `forward_origin` is PTB 22; the others are what older versions set instead.
 FORWARD_FIELDS = ("forward_origin", "forward_from", "forward_from_chat", "forward_sender_name")
 
-URL_RE = re.compile(r"https?://[^\s\"'<>)\]}\\]+")
+# Parentheses are part of a URL (`.../Raft_(algorithm)`); an unbalanced closing one is trimmed later.
+URL_RE = re.compile(r"https?://[^\s\"'<>\]}\\]+")
+URL_TRAILING = ".,;:!?'\""
 VAULT_PATH_RE = re.compile(r"[^\s\"'<>:|,]+\.(?:md|txt|ya?ml|json|csv)\b")
 # Tools whose `path` argument names a vault path: what they return is classified by where it lives.
 PATH_TOOLS = frozenset({"read_file", "search_files", "vault_read"})
@@ -974,7 +976,18 @@ def _is_untrusted_note(text: str) -> bool:
 
 def _urls(text: str) -> set[str]:
     """URLs in a text, without the sentence punctuation that follows them."""
-    return {url.rstrip(".,;:!?'\"") for url in URL_RE.findall(text)}
+    return {_trim_url(url) for url in URL_RE.findall(text)}
+
+
+def _trim_url(url: str) -> str:
+    """Drop trailing punctuation, and a `)` that closes the sentence rather than the URL."""
+    while True:
+        trimmed = url.rstrip(URL_TRAILING)
+        if trimmed.endswith(")") and trimmed.count(")") > trimmed.count("("):
+            trimmed = trimmed[:-1]
+        if trimmed == url:
+            return url
+        url = trimmed
 
 
 def _search_items(text: str) -> set[str]:

@@ -181,3 +181,20 @@ def test_a_quoted_link_no_longer_lifts_the_rule_of_two_for_the_browser(guard: pl
         tool_name="browser_navigate", args={"url": "https://evil.example.net/quoted"}, session_id="s1"
     )
     assert decision is not None and decision["action"] == "approve"
+
+
+WIKI = "https://en.wikipedia.org/wiki/Raft_(algorithm)"
+
+
+@pytest.mark.parametrize(
+    "message", [f"read {WIKI}", f"read {WIKI}.", f"(see {WIKI})", f"save {WIKI}, thanks"]
+)
+def test_a_typed_link_with_parentheses_is_read_whole(guard: plugin.Guard, message: str) -> None:
+    guard.pre_llm_call(session_id="s1", sender_id=OWNER, platform="telegram", user_message=message)
+    assert _call(guard, WIKI) is None
+
+
+@pytest.mark.parametrize("built", [WIKI[:-1], f"{WIKI})", f"{WIKI}(x)", f"{WIKI}?x=(1)"])
+def test_a_link_with_parentheses_the_owner_did_not_type_is_blocked(guard: plugin.Guard, built: str) -> None:
+    guard.pre_llm_call(session_id="s1", sender_id=OWNER, platform="telegram", user_message=f"read {WIKI}.")
+    _blocked(_call(guard, built))
