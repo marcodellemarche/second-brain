@@ -223,7 +223,7 @@ def build_registry(
         registry.add(tool)
     for tool in todo_tools(vault, config.timezone):
         registry.add(tool)
-    for tool in _optional_tools(config, calendar_backend):
+    for tool in _optional_tools(config, calendar_backend, vault):
         registry.add(tool)
     if load_entry_points:
         registry.load_entry_points(settings_for=_settings_for(config))
@@ -250,7 +250,7 @@ def _check_credentials(registry: Registry) -> None:
                 raise ExtensionError(f"tool {tool_name}: {exc}") from None
 
 
-def _optional_tools(config: ToolsConfig, backend: CalendarBackend | None) -> list[Tool]:
+def _optional_tools(config: ToolsConfig, backend: CalendarBackend | None, vault: Vault) -> list[Tool]:
     tools: list[Tool] = []
     if config.calendar is not None:
         tools.extend(
@@ -269,7 +269,7 @@ def _optional_tools(config: ToolsConfig, backend: CalendarBackend | None) -> lis
     if config.notify is not None:
         tools.extend(notify_tools(config.notify, config.vault.root))
     if config.reader is not None:
-        tools.extend(reader_tools(config.reader))
+        tools.extend(reader_tools(config.reader, vault, config.timezone))
     return tools
 
 
