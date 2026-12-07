@@ -251,6 +251,8 @@ class ToolsAnswers(BaseModel):
 
     calendar: CalendarAnswers | None = None
     weather: bool = False
+    # read_link and read_document, and the reader container they call.
+    reader: bool = False
     links: LinksAnswers | None = None
     archive: ArchiveAnswers | None = None
     notify: NotifyAnswers | None = None

@@ -48,6 +48,8 @@ HERMES = "hermes"
 GATE = "gate"
 BRAIN_TOOLS = "brain-tools"
 SIDECARS = "sidecars"
+READER = "reader"
+READER_LINK = "reader-link"
 # All the sidecars process may hold: it signs webhooks and reads nothing else that is secret.
 SIDECARS_SECRETS = frozenset({WEBHOOK_INGEST, WEBHOOK_SCHEDULE})
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
@@ -158,6 +160,14 @@ if not is_fresh(path, max_age, time.time()):
     sys.exit(3)
 print(f"the heartbeat is fresh, ts={beat.get('ts')}")
 """
+# Exit 3 when the reader cannot be reached from where the probe runs.
+READER_PROBE = (
+    "import socket, sys\n"
+    "try:\n"
+    "    socket.create_connection(('reader', 8790), 3).close()\n"
+    "except OSError:\n"
+    "    sys.exit(3)\n"
+)
 Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
 
 
@@ -224,6 +234,7 @@ def static_checks(instance: Path) -> list[CheckResult]:
             ("compose.internal-network", partial(_compose_network_check, ctx)),
             ("compose.hermes-proxy", partial(_compose_proxy_check, ctx)),
             ("compose.sidecars", partial(_compose_sidecars_check, ctx)),
+            ("compose.reader", partial(_compose_reader_check, ctx)),
             ("compose.slice", partial(_compose_slice_check, ctx)),
             ("hermes.approvals", partial(_approvals_check, ctx)),
             ("hermes.terminal", partial(_terminal_check, ctx)),
@@ -257,6 +268,7 @@ def live_checks(
             ("live.vault-read-only", partial(_live_vault_read_only, compose, run)),
             ("live.no-docker-socket", partial(_live_no_socket, compose, run)),
             ("live.heartbeat", partial(_live_heartbeat, compose, run)),
+            ("live.reader", partial(_live_reader, compose, run, declared)),
             (
                 "live.gate-stale-heartbeat",
                 lambda: _skip(
@@ -596,6 +608,55 @@ def _compose_sidecars_check(ctx: _Instance) -> CheckResult:
     if problems:
         return _fail(name, f"{SIDECARS}: " + "; ".join(problems))
     return _pass(name, f"{SIDECARS} is on the internal network alone, with the webhook secrets only")
+
+
+def _networks(service: Any) -> list[str]:
+    networks = service.get("networks") if isinstance(service, dict) else None
+    return [str(network) for network in networks] if isinstance(networks, (list, dict)) else []
+
+
+def _compose_reader_check(ctx: _Instance) -> CheckResult:
+    name = "compose.reader"
+    services, error = _services(ctx)
+    if error is not None:
+        return _fail(name, error)
+    service = services.get(READER)
+    wanted = ctx.tools is not None and ctx.tools.reader is not None
+    if not isinstance(service, dict):
+        if wanted:
+            return _fail(name, f"the tools config has a reader, but compose.yaml has no {READER} service")
+        return _pass(name, "this brain has no reader")
+    problems: list[str] = []
+    networks = _networks(service)
+    others = sorted(set(networks) - {READER_LINK, "reader-net"})
+    if others:
+        problems.append(
+            f"it is on {', '.join(others)}, and it may only see {READER_LINK} and its own way out"
+        )
+    declared = ctx.compose.get("networks") if ctx.compose is not None else None
+    link = declared.get(READER_LINK) if isinstance(declared, dict) else None
+    if READER_LINK not in networks or not isinstance(link, dict) or link.get("internal") is not True:
+        problems.append(f"it is not on {READER_LINK}, or {READER_LINK} is not `internal: true`")
+    neighbours = sorted(
+        other for other, item in services.items() if other != READER and READER_LINK in _networks(item)
+    )
+    if neighbours != [BRAIN_TOOLS]:
+        problems.append(
+            f"{READER_LINK} must hold {BRAIN_TOOLS} alone next to it, not {', '.join(neighbours) or 'nobody'}"
+        )
+    if service.get("secrets"):
+        problems.append("it holds secrets")
+    if _volumes(service):
+        problems.append("it mounts volumes")
+    if service.get("read_only") is not True or service.get("init") is not True:
+        problems.append("it needs a read-only root and init")
+    if "ALL" not in (service.get("cap_drop") or []):
+        problems.append("it keeps its capabilities")
+    if not any("no-new-privileges" in str(option) for option in service.get("security_opt") or []):
+        problems.append("it can gain privileges")
+    if problems:
+        return _fail(name, f"{READER}: " + "; ".join(problems))
+    return _pass(name, f"{READER} holds nothing and only {BRAIN_TOOLS} reaches it")
 
 
 def _compose_slice_check(ctx: _Instance) -> CheckResult:
@@ -1032,6 +1093,23 @@ def _live_no_socket(compose: list[str], run: Runner) -> CheckResult:
     if code == 3:
         return _fail(name, f"{HERMES} can see /var/run/docker.sock")
     return _pass(name, f"{HERMES} has no /var/run/docker.sock")
+
+
+def _live_reader(compose: list[str], run: Runner, declared: Sequence[str]) -> CheckResult:
+    name = "live.reader"
+    if READER not in declared:
+        return _skip(name, "this brain has no reader")
+    code, _detail, error = _compose_probe(name, compose, BRAIN_TOOLS, READER_PROBE, run)
+    if error is not None:
+        return error
+    if code == 3:
+        return _fail(name, f"{BRAIN_TOOLS} cannot reach the reader")
+    code, _detail, error = _compose_probe(name, compose, HERMES, READER_PROBE, run)
+    if error is not None:
+        return error
+    if code == 0:
+        return _fail(name, f"{HERMES} can reach the reader, and it must not")
+    return _pass(name, f"{BRAIN_TOOLS} reaches the reader, {HERMES} does not")
 
 
 def _live_heartbeat(compose: list[str], run: Runner) -> CheckResult:

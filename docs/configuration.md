@@ -49,6 +49,7 @@ The `tools` section is a group per key. A group left out is not built at all, so
 | --- | --- | --- |
 | `tools.calendar` | off | `assistant_calendar_id` and `main_calendar_id`. The token is a secret file, not a value here. |
 | `tools.weather` | `false` | The weather tool and its host in the egress allowlist. |
+| `tools.reader` | `false` | `read_link` and `read_document`, the `reader` container and its two networks. Build `Dockerfile.reader` too. |
 | `tools.links` | off | `base_url` (https only), `vault_folder` and `archive_folder` inside the Nextcloud files. |
 | `tools.archive` | off | `discard_dir` (`_discard`) and `allowed_extensions` (`pdf`, `jpg`, `jpeg`, `png`, `heic`, `webp`). |
 | `tools.notify` | off | `initiative_path` (the schema's initiative page when empty) and `default_daily` (`6`), the messages a day when the budget note cannot be read. |
@@ -167,8 +168,9 @@ No file in `secrets/` is written twice, not by a second `sb init` and not with `
 - `calendar`: `assistant_calendar_id`, `main_calendar_id`, `timezone`, and exactly one of `service_account_file` or `token_file`. Both are paths, never values. With a service account the brain mints its own access tokens from the key, so nothing expires under it; a `token_file` is a bearer token that lasts an hour and has to be replaced by hand. `sb init` writes `service_account_file` when the answers say `service_account: true`.
 - `weather.enabled`.
 - `links`: `base_url`, `vault_folder`, `archive_folder`.
-- `archive`: `root`, `inbox_media_dir`, `attachment_inbox`, `discard_dir`, `allowed_extensions`. Chat attachments stay in Hermes' own cache, which brain_tools cannot read: before `archive_store` runs, brain_guard copies the named file into the `attachments` volume (`/attachments`, read-only in brain-tools) and drops copies older than a week. The volume exists only when `archive_dir` is set.
+- `archive`: `root`, `inbox_media_dir`, `attachment_inbox`, `discard_dir`, `allowed_extensions`. Chat attachments stay in Hermes' own cache, which brain_tools cannot read: before `archive_store` runs, brain_guard copies the named file into the `attachments` volume (`/attachments`, read-only in brain-tools) and drops copies older than a week. The volume exists only when a tool reads attachments: the archive or the reader.
 - `notify`: `store_path`, `initiative_path`, `default_daily`, `timezone`.
+- `reader`: `url` (`http://reader:8790`, plain http on `reader-link`, never through the proxy) and `attachment_dirs`, the folders `read_document` looks for an attachment in (the `attachments` volume and the media folder).
 - `remote`: `url`, `branch`, `prefix`, `pull`, `token_file`, `workdir`, `state_file` and `poll_seconds`, rendered only when the answers have a `vault_remote` section. The clone lives under `/data`, so it survives a restart.
 
 A field whose name is one of `token`, `access_token`, `refresh_token`, `client_secret`, `secret`, `password`, `api_key` is refused anywhere in the file. The way to give a tool a secret is a `*_file` field pointing at the file under `/run/secrets`.
@@ -183,7 +185,7 @@ A field whose name is one of `token`, `access_token`, `refresh_token`, `client_s
 - `media_dir`: where media written by Hermes lives.
 - `admin_senders`: the sender ids that are the owner. `sb check` fails when this is not exactly the owner, or when the Hermes config allows anyone else.
 - `search_tools`: the tools counted as searches by the budget, default `web_search`, `search_files`, `session_search`.
-- `mcp_tools`: one entry per brain_tools tool, with `effect` (`read`, `internal`, `visible`, `external`), `autonomy` (`auto`, `notify`, `ask`, `never`) and the two taints `taints_untrusted` and `taints_private`. The table is exported from the tools registry, not written by hand.
+- `mcp_tools`: one entry per brain_tools tool, with `effect` (`read`, `internal`, `visible`, `external`), `autonomy` (`auto`, `notify`, `ask`, `never`) and the two taints `taints_untrusted` and `taints_private`, plus `attachment` for a tool that reads a chat attachment and `user_urls_only` for one that may only open a link the owner typed. The table is exported from the tools registry, not written by hand.
 - `policy`: per-tool autonomy overrides and the run budget, rendered from the `policy` section of the answers file. `sb init` refuses a tool name the registry does not have.
 
 The `policy` section of the answers file looks like this:

@@ -14,14 +14,19 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
    core tools: vault_write / vault_move / vault_delete / vault_undo, todo_list / todo_add /
                todo_done, calendar, weather,
-               nextcloud_link, archive_store / archive_discard, notify
+               nextcloud_link, archive_store / archive_discard, notify,
+               read_link / read_document
    extension API: instance repos add their own tools
+   │  HTTP, reader-link network only
+   ▼
+reader (container, optional) ── downloads a link, extracts the text of a document; no secret,
+                                no volume, straight to the internet, LAN refused in code
 sidecars (one process) ── vault watcher, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the brain_guard heartbeat is missing or stale
 ```
 
-The deployment has three Docker networks: `internal` for everything that must not reach the internet, `terminal-net` for the shell container, and `egress-net` for the three services allowed to see the internet. No port is published. The way out is an egress proxy.
+The deployment has three Docker networks: `internal` for everything that must not reach the internet, `terminal-net` for the shell container, and `egress-net` for the three services allowed to see the internet. A brain with the reader has two more, `reader-link` and `reader-net`, see below. No port is published. The way out is an egress proxy.
 
 ## Components
 
@@ -78,6 +83,14 @@ The gate is also the last line of defence. Hermes loads plugins fail open, so th
 The egress proxy is the one door out. Its allowlist is rendered from the model endpoint host, the chat API and the hosts the enabled brain_tools tools declare. Hermes sends every outbound request through it, with the internal names in `NO_PROXY` so the call to brain_tools and the call to the gate stay off the proxy.
 
 SearXNG is a local search instance, so `web_search` reaches it instead of an external search API. It sits on `egress-net` because it needs the internet to reach its engines.
+
+### Reader
+
+The reader is there when `tools.reader` is on. It turns a link or a document into plain text for two brain_tools tools: `read_link` (a URL) and `read_document` (a chat attachment, staged by the guard like the archive's). It is a small HTTP service on the standard library, with two endpoints, `POST /fetch` and `POST /extract`, and it reads HTML, plain text, PDF (with pypdf), DOCX and EPUB. Every job runs in a child process with capped memory and CPU that is killed after 45 seconds, so a document that sends a parser into a loop costs one process. Any failure is an error with a stable code (`bad_url`, `blocked_address`, `unsupported_type`, `too_large`, `timeout`, `no_text`, ...), never part of a text.
+
+It holds no secret, mounts no volume, runs read-only with no capabilities, and sits on two networks of its own: `reader-link`, internal, shared with brain-tools alone, and `reader-net`, its own bridge to the internet. It does not go through the squid allowlist, because any host on the internet is the point. The LAN behind that bridge is kept out in code: the reader resolves the host itself, refuses the link when any address it resolves to is loopback, private, link-local, carrier-grade NAT, multicast, reserved or unspecified (IPv4 hidden in IPv6 included), and connects to the address it checked, so a second DNS answer cannot move the connection. A redirect is a new link with the same checks, five at most. Downloads stop at 15 MB and 30 seconds, carry no cookie and no credential, and the text stops at 200,000 characters with `truncated`.
+
+brain_guard runs `read_link` only for a link the owner typed in this chat, exactly as typed (`user_urls_only` on the spec): see the threat model.
 
 ### Terminal container
 

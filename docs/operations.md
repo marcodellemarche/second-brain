@@ -6,7 +6,7 @@ How to deploy a brain, read what `sb check` says, handle secrets and backups, up
 
 The order matters: the static checks pass before anything starts, and the live checks come after.
 
-1. Build the three images: `second-brain/hermes`, `second-brain/terminal`, `second-brain/brain`.
+1. Build the three images: `second-brain/hermes`, `second-brain/terminal`, `second-brain/brain`, plus `second-brain/reader` when `tools.reader` is on.
 2. Run `sb init <instance_dir> --answers answers.yaml`. It renders the config, scaffolds the vault and generates the internal secrets.
 3. Fill the external secrets listed in `secrets/README.md` of the instance: the model API key, the Telegram bot token or the Slack bot and app tokens, and the calendar credential (a Google service-account key, or an OAuth access token).
 4. Run `sb check <instance_dir>`. Every static check must pass before you start anything.
@@ -30,6 +30,7 @@ The order matters: the static checks pass before anything starts, and the live c
 | `compose.internal-network` | Hermes is reachable from a network other than the internal one. |
 | `compose.hermes-proxy` | Hermes can leave the machine without going through the egress proxy. |
 | `compose.sidecars` | The `sidecars` service is missing, is on a network other than `internal`, is given the egress proxy, holds a secret other than the two webhook secrets, or runs without init. |
+| `compose.reader` | The tools config has a reader and compose has no `reader` service, or the reader is on a network other than `reader-link` and its own, holds a secret or a volume, runs without a read-only root, init, `cap_drop: ALL` or `no-new-privileges`, or `reader-link` is not internal or holds anyone but brain-tools. |
 | `compose.slice` | With `stack_limits`, a service lacks the shared `cgroup_parent` or the `systemd/<slice>` file is missing. |
 | `hermes.approvals` | Approvals are not manual, or cron and unattended runs are not set to deny. |
 | `hermes.terminal` | The terminal does not run in its own container over ssh. |
@@ -51,6 +52,7 @@ The order matters: the static checks pass before anything starts, and the live c
 | `live.vault-read-only` | A write into the vault succeeds from Hermes or from the sidecars. |
 | `live.no-docker-socket` | Hermes can see the Docker socket. |
 | `live.heartbeat` | The guard heartbeat is missing or stale. |
+| `live.reader` | brain-tools cannot reach the reader, or Hermes can. Skipped without a reader. |
 | `live.gate-stale-heartbeat` | Always skipped: stopping Hermes to prove the gate refuses is too invasive for a live check, and unit tests cover it. |
 
 The live checks are the ones that catch a config that looks right and behaves wrong, so run them after every change, not only on the first deploy.

@@ -47,6 +47,13 @@ networks:
     internal: true
   # The internet, for the three services that are allowed to see it.
   egress-net: {}
+{% if has_reader %}
+  # brain-tools and the reader, and nobody else: Hermes never talks to the reader.
+  reader-link:
+    internal: true
+  # The reader's own way out, shared with no other service. It is not the squid allowlist on purpose: any host on the internet is the point, and the LAN is kept out in the reader's code.
+  reader-net: {}
+{% endif %}
 
 volumes:
   # The guard writes its heartbeat and its audit log here, the gate reads the heartbeat.
@@ -200,7 +207,7 @@ services:
     # The tools declare the hosts they need (the calendar API, the weather service, an instance
     # tool's service) and squid only lets those through, but a tool cannot reach anything at all
     # from a network with no gateway: brain-tools needs the egress network and the proxy too.
-    networks: [internal, egress-net]
+    networks: [internal, egress-net{% if has_reader %}, reader-link{% endif %}]
     environment:
       BRAIN_TOOLS_CONFIG: /etc/brain-tools/config.yaml
       HOME: /tmp
@@ -246,6 +253,30 @@ services:
     pids_limit: 256
 
 {{ instance_sidecars }}
+{% if has_reader %}
+  # Downloads a link the owner pasted, or reads a document sent in the chat, and returns its text. What it parses is hostile, so it holds nothing: no secret, no vault, no volume. Every address a link resolves to must be public, and the connection goes to the address that was checked.
+  reader:
+    <<: *hardening
+    image: {{ reader_image }}
+    container_name: {{ instance_name }}-reader
+    command: ["python", "-m", "second_brain.reader.server"]
+    networks: [reader-link, reader-net]
+    read_only: true
+    tmpfs: [/tmp]
+    # Every request runs in a child process that is killed at its deadline, and somebody has to reap it.
+    init: true
+    environment:
+      READER_LISTEN: 0.0.0.0:8790
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',8790),3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 64
+{% endif %}
 
   gate:
     <<: *brain

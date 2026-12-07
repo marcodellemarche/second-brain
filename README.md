@@ -79,7 +79,7 @@ uv run sb init ~/my-brain --answers my-answers.yaml
 `sb init` renders the whole instance: the Hermes config, the compose file, the egress allowlist, the internal secrets and an empty vault from the template. Its `README.md` lists the next steps for that instance, which in short are:
 
 1. Fill the external secrets listed in `~/my-brain/secrets/README.md` (model key, chat tokens, calendar credential).
-2. Download the speech-to-text model into `models/` and build the three images (`second-brain/hermes`, `second-brain/brain`, `second-brain/terminal`) from `templates/deploy/`, tagged with the version in `src/second_brain/__init__.py`: that is the tag `sb init` renders.
+2. Download the speech-to-text model into `models/` and build the three images (`second-brain/hermes`, `second-brain/brain`, `second-brain/terminal`, plus `second-brain/reader` with `tools.reader` on) from `templates/deploy/`, tagged with the version in `src/second_brain/__init__.py`: that is the tag `sb init` renders.
 3. `sudo sh owners.sh`, then `uv run sb check ~/my-brain` until every static check passes.
 4. `docker compose up -d` in the instance folder, then `uv run sb check ~/my-brain --live`.
 

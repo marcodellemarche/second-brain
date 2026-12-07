@@ -59,6 +59,7 @@ from second_brain.tools.config import (
 from second_brain.tools.export import export_guard_classes
 from second_brain.tools.memory_export import SOURCE_DIR as MEMORY_SOURCE_DIR
 from second_brain.tools.memory_export import MemoryExportConfig
+from second_brain.tools.reader import READER_URL, ReaderConfig
 from second_brain.tools.registry import ExtensionError, Registry
 from second_brain.tools.remote import RemoteConfig
 from second_brain.tools.vault import VaultConfig
@@ -167,6 +168,9 @@ def tools_config(answers: Answers) -> ToolsConfig:
         links=answers.link_config(),
         archive=answers.archive_config,
         notify=answers.notify_config(DATA_IN_CONTAINER),
+        reader=ReaderConfig(url=READER_URL, attachment_dirs=(ATTACHMENT_INBOX, answers.media_dir))
+        if tools.reader
+        else None,
         remote=remote_config(answers),
         memory_export=memory_export_config(answers),
         extensions=tools.extensions,
@@ -547,6 +551,7 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "terminal_cwd": "/workspace",
         "hermes_image": f"second-brain/hermes:{PRODUCT_VERSION}",
         "terminal_image": f"second-brain/terminal:{PRODUCT_VERSION}",
+        "reader_image": f"second-brain/reader:{PRODUCT_VERSION}",
         "brain_image": answers.brain_image or f"second-brain/brain:{PRODUCT_VERSION}",
         "egress_image": "ubuntu/squid:6.6-24.04_edge",
         "searxng_image": SEARXNG_IMAGE,
@@ -605,6 +610,8 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "has_memory_export": answers.memory_export is not None,
         # Chat attachments reach brain-tools through a volume of their own, only when a tool reads one.
         "has_attachments": takes_attachments(registry),
+        # The reader container and its two networks, only when its tools are on.
+        "has_reader": answers.tools.reader,
         # The skills this instance schedules by name, so the Hermes config gets a route for each.
         "scheduled_skills": sorted(answers.schedule.skills),
         "deliver_platform": answers.channel.lower(),

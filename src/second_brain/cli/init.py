@@ -458,9 +458,10 @@ A brain built by `sb init`. Next steps:
    Face cache (`models/hub/models--Systran--faster-whisper-small`), which is where Hermes looks
    with no network:
    `{WHISPER_DOWNLOAD}`.
-3. Build the three images with the repo root as context
-   (`docker build -f templates/deploy/Dockerfile.hermes .`, same for `Dockerfile.brain` and
-   `Dockerfile.terminal`) and tag them as `compose.yaml` expects.
+3. Build the images with the repo root as context
+   (`docker build -f templates/deploy/Dockerfile.hermes .`, same for `Dockerfile.brain`,
+   `Dockerfile.terminal` and, with `tools.reader` on, `Dockerfile.reader`) and tag them as
+   `compose.yaml` expects.
 4. Give the secrets to the containers: `sudo sh owners.sh`. Compose mounts them as plain files,
    so each one has to belong to the uid that reads it, and on the host it belongs to you.
    After this your own `git` refuses the vault as "dubious ownership": read it with

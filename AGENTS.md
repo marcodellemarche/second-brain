@@ -16,8 +16,13 @@ Hermes (container, pinned) ── plugin: brain_guard ──► policy decisions
 brain_tools (container) ── the ONLY writer of the vault, the ONLY holder of credentials
    core tools: vault_write / vault_move / vault_delete / vault_undo, todo_list / todo_add /
                todo_done, calendar, weather,
-               nextcloud_link, archive_store / archive_discard, notify
+               nextcloud_link, archive_store / archive_discard, notify,
+               read_link / read_document
    extension API: instance repos add their own tools
+   │  HTTP, reader-link network only
+   ▼
+reader (container, optional) ── downloads a link, extracts the text of a document; no secret,
+                                no volume, straight to the internet, LAN refused in code
 sidecars ── vault watcher, scheduler ─► Hermes webhooks (HMAC)
 model_gate ── reverse proxy in front of the model endpoint: holds the API key, refuses
               requests when the brain_guard heartbeat is missing or stale
@@ -62,12 +67,13 @@ src/second_brain/
   tools/              MCP server (brain_tools): registry, core tools, vault ops, secret scanner
   sidecars/           vault watcher, scheduler
   gate/               model gate
+  reader/             reader container: fetch a link, extract a document's text (stdlib + pypdf only)
   cli/                `sb` command: init an instance, scaffold a vault, check a deployment
 templates/
   vault/{it,en}/      initial vault structure and SCHEMA.md per language
   hermes/             hardened Hermes config, SOUL template
   deploy/             docker compose, egress proxy config
-skills/               core Hermes skills (capture, digest, ingest, triage, documents)
+skills/               core Hermes skills (capture, digest, ingest, triage, documents, knowledge)
 tests/                unit tests per package; tests/security/ for attack scenarios
 ```
 

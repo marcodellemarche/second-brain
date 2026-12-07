@@ -1,0 +1,18 @@
+# The reader: downloads one link or reads one document and returns its text. It holds no secret and
+# mounts nothing. Only its own package and the PDF parser are in the image, not the brain's
+# dependencies: what it parses is hostile, so the less code next to it the better.
+FROM python:3.12-slim
+
+RUN pip install --no-cache-dir "pypdf==6.21.4"
+
+COPY src/second_brain/__init__.py /app/second_brain/__init__.py
+COPY src/second_brain/reader /app/second_brain/reader
+
+RUN useradd --no-create-home --uid 23003 reader
+
+ENV PYTHONPATH=/app \
+    PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+USER reader
+
+CMD ["python", "-m", "second_brain.reader.server"]

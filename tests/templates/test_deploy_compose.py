@@ -54,6 +54,8 @@ VALUES: dict[str, Any] = {
     "instance_sidecars": "",
     "has_memory_export": False,
     "has_attachments": False,
+    "has_reader": False,
+    "reader_image": "ghcr.io/example/second-brain/reader:0.1.0",
 }
 
 

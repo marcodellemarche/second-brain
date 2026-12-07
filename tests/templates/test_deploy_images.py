@@ -42,7 +42,9 @@ def test_plugin_entry_point_resolves_to_a_callable() -> None:
     assert callable(resolved)
 
 
-@pytest.mark.parametrize("name", ["Dockerfile.hermes", "Dockerfile.brain", "Dockerfile.terminal"])
+@pytest.mark.parametrize(
+    "name", ["Dockerfile.hermes", "Dockerfile.brain", "Dockerfile.terminal", "Dockerfile.reader"]
+)
 def test_every_dockerfile_exists(name: str) -> None:
     assert dockerfile(name).strip()
 
@@ -134,3 +136,13 @@ def test_brain_image_runs_as_uid_23002_in_a_shared_workdir() -> None:
     assert "WORKDIR /home/brain" not in text
     assert "chown 23002:23002 /data" in text
     assert "chown 23001:23001 /guard" in text
+
+
+def test_the_reader_image_holds_only_its_package_and_the_locked_pdf_parser() -> None:
+    text = dockerfile("Dockerfile.reader")
+    with (ROOT / "uv.lock").open("rb") as handle:
+        locked = next(package for package in tomllib.load(handle)["package"] if package["name"] == "pypdf")
+    assert f'"pypdf=={locked["version"]}"' in text
+    assert "COPY src/second_brain/reader /app/second_brain/reader" in text
+    assert "COPY src /" not in text
+    assert "USER reader" in text
