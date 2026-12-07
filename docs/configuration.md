@@ -28,6 +28,7 @@ A brain is one answers file and one instance directory. `sb init` reads the answ
 | `brain_tools_mounts` | `[]` | `host` and `container` of a folder an instance tool reads. Both absolute, no `..`, always mounted read-only, and not `/vault`, `/data`, `/run/secrets` or a path inside them. |
 | `instance_skills_dir` | none | Absolute host folder of the skills the instance adds, one `<name>/SKILL.md` each. `sb init` copies them next to the product skills on every run and refuses a name a product skill already has. |
 | `brain_image` | the product brain image | Image of the brain services, for an instance that builds its own with its tools installed on top. |
+| `internal_subnet` | `172.30.250.0/24` | With the reader on, the subnet of the `internal` network: brain-tools gets the `.10` address and the tool server listens there only, so the reader, which shares `reader-link` with brain-tools, cannot reach it. Docker hands out the upper half to the other containers. Two brains on one host need two different subnets, and changing it needs `docker compose down` once. |
 | `vault_group_gid` | none | gid of the group that owns the vault when another service writes it too (a Nextcloud data folder). Every brain service joins the group and notes are written group-writable. |
 | `stack_limits` | none | `slice` (a systemd slice name), `memory_mb`, `cpus`: a ceiling for the whole stack. Every service gets `cgroup_parent: <slice>`, and `sb init` writes `systemd/<slice>` for the operator to install in `/etc/systemd/system`, so the kernel enforces the total. |
 | `vault_remote` | none | `url`, an `https://` URL of a git repo, plus `branch` (`main`), `prefix` (`vault`), `pull` (`false`) and `poll_seconds` (`300`). brain_tools pushes the vault into `<prefix>/` of that branch every `poll_seconds`; with `pull: true` it also brings back what was merged there. It never pushes a file outside the prefix, so the code in the same repo is safe, and `secrets/vault_remote_token` should be scoped to that one repo. |
@@ -163,7 +164,7 @@ No file in `secrets/` is written twice, not by a second `sb init` and not with `
 
 - `vault.root`: the vault path inside the container. brain_tools is the only writer, and the vault is mounted read-write only here.
 - `token_file`: file holding the bearer token Hermes presents.
-- `listen`: `host:port`, written as one string, default `127.0.0.1:8765`.
+- `listen`: `host:port`, written as one string, default `127.0.0.1:8765`. `sb init` renders `0.0.0.0:8765`, or brain-tools' fixed internal address when the reader is on; `sb check` fails any other address in that case.
 - `human_commit_seconds`: how often the background timer commits the owner's edits, so history shows them even when the brain wrote nothing.
 - `calendar`: `assistant_calendar_id`, `main_calendar_id`, `timezone`, and exactly one of `service_account_file` or `token_file`. Both are paths, never values. With a service account the brain mints its own access tokens from the key, so nothing expires under it; a `token_file` is a bearer token that lasts an hour and has to be replaced by hand. `sb init` writes `service_account_file` when the answers say `service_account: true`.
 - `weather.enabled`.

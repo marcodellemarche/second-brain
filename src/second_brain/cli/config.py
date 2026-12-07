@@ -162,7 +162,8 @@ def tools_config(answers: Answers) -> ToolsConfig:
             file_mode=0o666 if answers.vault_group_gid is not None else 0o644,
         ),
         token_file=SECRETS_IN_CONTAINER / TOOLS_TOKEN,
-        listen=Listen(host="0.0.0.0", port=8765),
+        # With the reader next to brain-tools, the tool server listens on its internal address only.
+        listen=Listen(host=answers.brain_tools_ip if tools.reader is not None else "0.0.0.0", port=8765),
         calendar=calendar,
         weather=WeatherConfig(enabled=True) if tools.weather else None,
         links=answers.link_config(),
@@ -612,6 +613,9 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "has_attachments": takes_attachments(registry),
         # The reader container and its two networks, only when its tools are on.
         "has_reader": answers.tools.reader is not None,
+        "internal_subnet": answers.internal_subnet,
+        "internal_dynamic_range": answers.internal_dynamic_range,
+        "brain_tools_ip": answers.brain_tools_ip,
         "reader_blocked": ",".join(answers.tools.reader.blocked) if answers.tools.reader is not None else "",
         # The skills this instance schedules by name, so the Hermes config gets a route for each.
         "scheduled_skills": sorted(answers.schedule.skills),

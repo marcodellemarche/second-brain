@@ -42,6 +42,13 @@ networks:
   # Everything that must not reach the internet. Docker gives an internal network no gateway.
   internal:
     internal: true
+{% if has_reader %}
+    # A fixed subnet, so brain-tools has a fixed address the tool server listens on: on reader-link it listens on nothing. Docker hands out the upper half, the fixed address is below it.
+    ipam:
+      config:
+        - subnet: {{ internal_subnet }}
+          ip_range: {{ internal_dynamic_range }}
+{% endif %}
   # The terminal talks to Hermes and to nothing else: on `internal` it could still open a CONNECT through egress to any allowlisted host, and the allowlist is not a place to trust a shell.
   terminal-net:
     internal: true
@@ -209,7 +216,15 @@ services:
     # The tools declare the hosts they need (the calendar API, the weather service, an instance
     # tool's service) and squid only lets those through, but a tool cannot reach anything at all
     # from a network with no gateway: brain-tools needs the egress network and the proxy too.
-    networks: [internal, egress-net{% if has_reader %}, reader-link{% endif %}]
+{% if has_reader %}
+    networks:
+      internal:
+        ipv4_address: {{ brain_tools_ip }}
+      egress-net: {}
+      reader-link: {}
+{% else %}
+    networks: [internal, egress-net]
+{% endif %}
     environment:
       BRAIN_TOOLS_CONFIG: /etc/brain-tools/config.yaml
       HOME: /tmp
@@ -245,7 +260,7 @@ services:
     # calendar_token only when the calendar tools are on: compose refuses a secret file that does not exist.
     secrets: [{{ brain_tools_secrets }}]
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',8765),3)"]
+      test: ["CMD", "python", "-c", "import socket;socket.create_connection(('{% if has_reader %}{{ brain_tools_ip }}{% else %}127.0.0.1{% endif %}',8765),3)"]
       interval: 30s
       timeout: 5s
       retries: 5

@@ -11,8 +11,10 @@ import yaml
 from pydantic import ValidationError
 
 from second_brain.core.types import Autonomy, Effect
+from second_brain.tools import reader as reader_module
 from second_brain.tools.export import export_guard_classes
 from second_brain.tools.reader import (
+    MAX_RESPONSE_BYTES,
     MAX_RETURNED_CHARS,
     RawCopy,
     ReadDocumentParams,
@@ -336,3 +338,58 @@ def test_copies_of_one_source_stop_at_five_a_day(tmp_path: Path, vault: Vault) -
     sixth = tools["read_link"].handler(ReadLinkParams(url="https://example.com/a"), PROVENANCE)
     assert sixth["raw_code"] == "too_many_copies" and "raw_path" not in sixth
     assert sixth["text"] == "body"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"ok": True, "title": 3, "text": "body"},
+        {"ok": True, "title": "x" * 301, "text": "body"},
+        {"ok": True, "text": "x" * 200_001},
+        {"ok": True, "text": ["not", "text"]},
+        {"ok": True, "title": "T"},
+        {"ok": True, "text": "body", "truncated": "yes"},
+        {"ok": True, "text": "body", "final_url": "javascript:alert(1)"},
+        {"ok": False, "code": {"nested": True}, "message": "m"},
+    ],
+)
+def test_an_answer_with_wrong_fields_is_a_bad_response(tmp_path: Path, vault: Vault, answer: Any) -> None:
+    status = 200 if answer["ok"] else 422
+    result = _tools(tmp_path, FakeReader(status, answer), vault)["read_link"].handler(
+        ReadLinkParams(url="https://example.com/"), PROVENANCE
+    )
+    assert result["code"] == "bad_response"
+    assert not (vault.root / "raw" / "web").exists()
+
+
+def test_an_answer_longer_than_any_text_is_refused_unread(tmp_path: Path, vault: Vault) -> None:
+    huge = b'{"ok": true, "text": "' + b"a" * MAX_RESPONSE_BYTES + b'"}'
+    result = _tools(tmp_path, FakeReader(200, huge), vault)["read_link"].handler(
+        ReadLinkParams(url="https://example.com/"), PROVENANCE
+    )
+    assert result["code"] == "bad_response"
+
+
+def test_the_real_transport_reads_no_more_than_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[int] = []
+
+    class Response:
+        status = 200
+
+        def read(self, amount: int) -> bytes:
+            asked.append(amount)
+            return b"{}"
+
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    class Opener:
+        def open(self, request: Any, timeout: float) -> Response:
+            return Response()
+
+    monkeypatch.setattr(reader_module.urllib.request, "build_opener", lambda *handlers: Opener())
+    reader_module._post("http://reader:8790/fetch", b"{}", "application/json", 1.0)
+    assert asked == [reader_module.MAX_RESPONSE_BYTES + 1]

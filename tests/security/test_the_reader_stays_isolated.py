@@ -101,7 +101,7 @@ def test_no_reader_means_no_reader_anywhere(tmp_path: Path) -> None:
         (lambda data: data["services"]["reader"].update(security_opt=[]), "privileges"),
         (lambda data: data["services"]["hermes"]["networks"].append("reader-link"), "hermes"),
         (lambda data: data["networks"]["reader-link"].update(internal=False), "internal: true"),
-        (lambda data: data["services"]["brain-tools"]["networks"].remove("reader-link"), "nobody"),
+        (lambda data: data["services"]["brain-tools"]["networks"].pop("reader-link"), "nobody"),
         (lambda data: data["networks"]["reader-net"].pop("enable_ipv6"), "enable_ipv6: false"),
         (lambda data: data["networks"]["reader-net"].update(enable_ipv6=True), "enable_ipv6: false"),
     ],
@@ -139,7 +139,7 @@ def test_live_the_reader_is_reached_by_brain_tools_and_not_by_hermes(instance: P
     assert (
         _live(
             instance,
-            {"exec -T hermes": 3},
+            {"exec -T hermes": 3, "exec -T reader": 3},
         )[0]
         == "pass"
     )
@@ -174,3 +174,51 @@ def test_the_brain_s_own_addresses_reach_the_reader(tmp_path: Path) -> None:
 def test_a_bad_own_address_is_refused_by_the_answers(tmp_path: Path, entry: str) -> None:
     with pytest.raises(ValueError):
         ReaderAnswers(blocked=[entry])
+
+
+def _status(instance: Path, name: str) -> tuple[str, str]:
+    result = next(result for result in static_checks(instance) if result.name == name)
+    return result.status, result.reason
+
+
+def test_the_tool_server_listens_only_on_its_fixed_internal_address(instance: Path) -> None:
+    compose = _compose(instance)
+    assert compose["networks"]["internal"]["ipam"]["config"] == [
+        {"subnet": "172.30.250.0/24", "ip_range": "172.30.250.128/25"}
+    ]
+    brain_tools = compose["services"]["brain-tools"]
+    assert brain_tools["networks"]["internal"] == {"ipv4_address": "172.30.250.10"}
+    assert "172.30.250.10',8765" in " ".join(brain_tools["healthcheck"]["test"])
+    tools = yaml.safe_load((instance / "config/brain-tools.yaml").read_text(encoding="utf-8"))
+    assert tools["listen"] == {"host": "172.30.250.10", "port": 8765}
+    assert _status(instance, "tools.listen")[0] == "pass"
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "172.30.250.11"])
+def test_sb_check_fails_a_tool_server_open_on_the_reader_s_network(instance: Path, host: str) -> None:
+    path = instance / "config/brain-tools.yaml"
+    tools = yaml.safe_load(path.read_text(encoding="utf-8"))
+    tools["listen"] = {"host": host, "port": 8765}
+    path.write_text(yaml.safe_dump(tools), encoding="utf-8")
+    status, reason = _status(instance, "tools.listen")
+    assert status == "fail" and "reader-link" in reason
+
+
+def test_without_a_reader_the_tool_server_keeps_listening_on_the_internal_network(tmp_path: Path) -> None:
+    instance = _instance(tmp_path, reader=False)
+    tools = yaml.safe_load((instance / "config/brain-tools.yaml").read_text(encoding="utf-8"))
+    assert tools["listen"] == {"host": "0.0.0.0", "port": 8765}
+    assert "ipam" not in _compose(instance)["networks"]["internal"]
+
+
+@pytest.mark.parametrize("subnet", ["8.8.8.0/24", "172.30.250.0/28", "fd00::/64", "not a subnet"])
+def test_the_internal_subnet_must_be_private_and_wide_enough(tmp_path: Path, subnet: str) -> None:
+    raw = yaml.safe_load(SAMPLE.read_text(encoding="utf-8"))
+    raw["internal_subnet"] = subnet
+    with pytest.raises(ValueError):
+        Answers.model_validate(raw)
+
+
+def test_live_fails_when_the_reader_can_open_the_tool_server(instance: Path) -> None:
+    status, reason = _live(instance, {"exec -T hermes": 3})
+    assert status == "fail" and "tool server" in reason

@@ -169,6 +169,14 @@ READER_PROBE = (
     "except OSError:\n"
     "    sys.exit(3)\n"
 )
+# Exit 3 when the tool server cannot be reached from where the probe runs.
+MCP_PROBE = (
+    "import socket, sys\n"
+    "try:\n"
+    "    socket.create_connection(('brain-tools', 8765), 3).close()\n"
+    "except OSError:\n"
+    "    sys.exit(3)\n"
+)
 Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
 
 
@@ -904,6 +912,17 @@ def _tools_listen_check(ctx: _Instance) -> CheckResult:
             f"brain-tools listens on {ctx.tools.listen}, so nothing outside its container can "
             "reach it, Hermes included",
         )
+    services, _error = _services(ctx)
+    if READER_LINK in _networks(services.get(BRAIN_TOOLS)):
+        internal = (services.get(BRAIN_TOOLS) or {}).get("networks", {})
+        pinned = internal.get("internal") if isinstance(internal, dict) else None
+        address = pinned.get("ipv4_address") if isinstance(pinned, dict) else None
+        if not address or host != str(address):
+            return _fail(
+                name,
+                f"brain-tools listens on {ctx.tools.listen} and shares {READER_LINK} with the reader: "
+                f"it must listen only on its fixed internal address ({address or 'none set'})",
+            )
     return _pass(name, f"brain-tools listens on {ctx.tools.listen}, reachable from Hermes")
 
 
@@ -1113,7 +1132,14 @@ def _live_reader(compose: list[str], run: Runner, declared: Sequence[str]) -> Ch
         return error
     if code == 0:
         return _fail(name, f"{HERMES} can reach the reader, and it must not")
-    return _pass(name, f"{BRAIN_TOOLS} reaches the reader, {HERMES} does not")
+    code, _detail, error = _compose_probe(name, compose, READER, MCP_PROBE, run)
+    if error is not None:
+        return error
+    if code == 0:
+        return _fail(name, f"the reader can open the tool server of {BRAIN_TOOLS}, and it must not")
+    return _pass(
+        name, f"{BRAIN_TOOLS} reaches the reader, {HERMES} does not, the reader cannot reach the tools"
+    )
 
 
 def _live_heartbeat(compose: list[str], run: Runner) -> CheckResult:

@@ -47,6 +47,19 @@ MAX_FILE_BYTES = 15 * 1024 * 1024
 # The reader stops a job at 45 seconds, so this only covers a reader that does not answer at all.
 TIMEOUT = 60.0
 _RESULT_KEYS = ("final_url", "content_type", "title", "text", "truncated")
+# What a well-behaved reader can send: 200,000 characters of at most four bytes, JSON-escaped
+# characters aside, plus the fields around them. Anything longer is refused unread.
+MAX_TEXT_CHARS = 200_000
+MAX_RESPONSE_BYTES = MAX_TEXT_CHARS * 4 + 64 * 1024
+# Field, type and longest value of an answer; anything else in it is dropped.
+_FIELDS: dict[str, tuple[type, int]] = {
+    "final_url": (str, 2048),
+    "content_type": (str, 100),
+    "title": (str, 300),
+    "text": (str, MAX_TEXT_CHARS),
+    "code": (str, 64),
+    "message": (str, 1000),
+}
 # What the model gets back: the whole text is in the raw note, this is what fits in its context.
 MAX_RETURNED_CHARS = 30_000
 MAX_SLUG_CHARS = 60
@@ -112,9 +125,9 @@ def _post(url: str, body: bytes, content_type: str, timeout: float) -> tuple[int
     request = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": content_type})
     try:
         with opener.open(request, timeout=timeout) as response:
-            return response.status, response.read()
+            return response.status, response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read() or b""
+        return exc.code, exc.read(MAX_RESPONSE_BYTES + 1) or b""
 
 
 def _answer(post: Post, url: str, body: bytes, content_type: str) -> dict[str, Any]:
@@ -122,15 +135,28 @@ def _answer(post: Post, url: str, body: bytes, content_type: str) -> dict[str, A
         status, raw = post(url, body, content_type, TIMEOUT)
     except OSError as exc:
         return error("unreachable", f"the reader is not reachable: {getattr(exc, 'reason', exc)}")
+    if len(raw) > MAX_RESPONSE_BYTES:
+        return error("bad_response", "the reader answered with more than a text can be")
     try:
         answer = json.loads(raw)
     except ValueError:
         answer = None
-    if not isinstance(answer, dict) or not isinstance(answer.get("ok"), bool):
+    if not isinstance(answer, dict) or not isinstance(answer.get("ok"), bool) or not _well_formed(answer):
         return error("bad_response", f"the reader answered {status} with something that is not its JSON")
     if not answer["ok"] or status != 200:
         return error(str(answer.get("code") or "failed"), str(answer.get("message") or "the reader refused"))
+    if not isinstance(answer.get("text"), str) or not isinstance(answer.get("truncated", False), bool):
+        return error("bad_response", "the reader answered without a text")
     return {key: answer[key] for key in _RESULT_KEYS if key in answer}
+
+
+def _well_formed(answer: dict[str, Any]) -> bool:
+    for key, (kind, longest) in _FIELDS.items():
+        value = answer.get(key)
+        if value is not None and (not isinstance(value, kind) or len(value) > longest):
+            return False
+    url = answer.get("final_url")
+    return url is None or url.lower().startswith(("http://", "https://"))
 
 
 def _attachment(dirs: tuple[Path, ...], name: str) -> Path:

@@ -170,7 +170,8 @@ def build_server(registry: Registry, token: str) -> FastMCP:
         "brain_tools",
         stateless_http=True,
         json_response=True,
-        # Auth is the bearer token below; the server only listens on the internal network.
+        # Auth is the bearer token below. The listen address keeps the server off any network but
+        # the internal one: with the reader on, it is brain-tools' fixed address there.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     for spec in registry.specs():

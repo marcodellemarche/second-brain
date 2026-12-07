@@ -422,6 +422,10 @@ class Answers(BaseModel):
         ge=0,
         description="gid of the group that owns the vault, when a second service writes it too.",
     )
+    # With the reader on, the internal network gets this subnet and brain-tools a fixed address in
+    # it, so the tool server listens there and not on the network it shares with the reader. Two
+    # brains on one host need two different subnets.
+    internal_subnet: str = "172.30.250.0/24"
     # Per-tool autonomy overrides and the run budget, copied into the guard config as it is.
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     schedule: ScheduleAnswers = Field(default_factory=ScheduleAnswers)
@@ -450,6 +454,25 @@ class Answers(BaseModel):
     @classmethod
     def _skills_dir(cls, value: Path | None) -> Path | None:
         return None if value is None else _absolute_path(value)
+
+    @field_validator("internal_subnet")
+    @classmethod
+    def _private_subnet(cls, value: str) -> str:
+        network = ipaddress.ip_network(value.strip(), strict=True)
+        if not isinstance(network, ipaddress.IPv4Network) or not network.is_private or network.prefixlen > 24:
+            raise ValueError("internal_subnet must be a private IPv4 network of at least /24")
+        return str(network)
+
+    @property
+    def brain_tools_ip(self) -> str:
+        """The fixed address of brain-tools on the internal network, outside the range Docker hands out."""
+        return str(ipaddress.ip_network(self.internal_subnet).network_address + 10)
+
+    @property
+    def internal_dynamic_range(self) -> str:
+        """The upper half of the subnet, where Docker puts every other container."""
+        network = ipaddress.ip_network(self.internal_subnet)
+        return str(list(network.subnets(prefixlen_diff=1))[1])
 
     @field_validator("vault_dir", "media_dir", "archive_dir")
     @classmethod
