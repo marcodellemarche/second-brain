@@ -12,7 +12,7 @@ import socket
 import pytest
 
 from second_brain.reader import ReaderError
-from second_brain.reader.net import blocked, fetch, parse_url
+from second_brain.reader.net import Blocklist, blocked, fetch, parse_url
 
 BLOCKED = [
     "127.0.0.1",
@@ -68,7 +68,7 @@ def test_a_name_that_resolves_to_a_blocked_address_is_never_opened(address: str)
     assert refused.value.code == "blocked_address"
 
 
-@pytest.mark.parametrize("url", ["http://127.0.0.1:8765/mcp", "http://[::1]/", "http://10.0.0.1/admin"])
+@pytest.mark.parametrize("url", ["http://127.0.0.1/mcp", "http://[::1]/", "https://10.0.0.1:443/admin"])
 def test_a_literal_private_address_is_never_opened(url: str) -> None:
     with pytest.raises(ReaderError) as refused:
         fetch(url, connect=_never_connect)
@@ -95,7 +95,7 @@ def test_a_redirect_to_a_private_address_is_refused(site) -> None:
 
 
 def test_a_redirect_to_a_literal_loopback_is_refused(site) -> None:
-    site.routes["/start"] = (301, {"Location": "http://127.0.0.1:8765/mcp"}, b"")
+    site.routes["/start"] = (301, {"Location": "http://127.0.0.1/mcp"}, b"")
     with pytest.raises(ReaderError) as refused:
         fetch("http://public.example/start", resolve=site.resolve, connect=site.connect)
     assert refused.value.code == "blocked_address"
@@ -156,3 +156,77 @@ def test_the_request_carries_no_cookie_and_no_credential(site) -> None:
         assert "cookie" not in request
         assert "authorization" not in request
         assert "second-brain-reader" in request["user-agent"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://example.com:8080/", "https://example.com:8443/", "http://example.com:22/"],
+)
+def test_only_ports_80_and_443_are_opened(url: str) -> None:
+    with pytest.raises(ReaderError) as refused:
+        fetch(url, resolve=lambda host, port: ["93.184.215.14"], connect=_never_connect)
+    assert refused.value.code == "bad_url"
+
+
+def test_a_redirect_to_another_port_is_refused(site) -> None:
+    """The instance's public address on a forwarded port is the router's way into the LAN."""
+    site.routes["/start"] = (302, {"Location": "http://203.0.113.7:8080/admin"}, b"")
+    with pytest.raises(ReaderError) as refused:
+        fetch("http://public.example/start", resolve=site.resolve, connect=site.connect)
+    assert refused.value.code == "bad_url"
+    assert [request["path"] for request in site.requests] == ["/start"]
+
+
+OWN = Blocklist.parse(["198.51.100.0/30", "2001:db8:1::/48", "home.example.net"])
+
+
+def _own_resolve(host: str, port: int) -> list[str]:
+    return {"home.example.net": ["81.2.69.160"], "alias.example.com": ["81.2.69.160"]}.get(host, [host])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://home.example.net/",
+        "http://alias.example.com/",
+        "http://81.2.69.160/",
+        "https://[::ffff:81.2.69.160]/",
+        "http://198.51.100.2/",
+        "http://[2001:db8:1::5]/",
+    ],
+)
+def test_the_brain_s_own_public_addresses_are_refused(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("second_brain.reader.net.blocked", lambda address: False)
+    with pytest.raises(ReaderError) as refused:
+        fetch(url, resolve=_own_resolve, connect=_never_connect, blocklist=OWN)
+    assert refused.value.code == "blocked_address"
+
+
+def test_a_redirect_to_the_brain_s_own_address_is_refused(site) -> None:
+    site.routes["/start"] = (302, {"Location": "http://home.example.net/"}, b"")
+    site.names["home.example.net"] = ["81.2.69.160"]
+    with pytest.raises(ReaderError) as refused:
+        fetch(
+            "http://public.example/start",
+            resolve=site.resolve,
+            connect=site.connect,
+            blocklist=Blocklist.parse(["home.example.net"]),
+        )
+    assert refused.value.code == "blocked_address"
+
+
+def test_an_own_name_that_does_not_resolve_stops_every_read() -> None:
+    with pytest.raises(ReaderError) as refused:
+        fetch(
+            "http://example.com/",
+            resolve=lambda host, port: [] if host == "home.example.net" else ["93.184.215.14"],
+            connect=_never_connect,
+            blocklist=Blocklist.parse(["home.example.net"]),
+        )
+    assert refused.value.code == "unresolvable"
+
+
+@pytest.mark.parametrize("entry", ["not a host!", "http://x.example", "10.0.0.0/33"])
+def test_a_bad_blocklist_entry_is_refused(entry: str) -> None:
+    with pytest.raises(ValueError):
+        Blocklist.parse([entry])

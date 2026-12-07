@@ -16,15 +16,19 @@ from typing import Any
 
 from second_brain.reader import MAX_BYTES, ReaderError
 from second_brain.reader.extract import TYPE_OF_KIND, extract, kind_of_name, kind_of_type
-from second_brain.reader.net import Download, fetch
+from second_brain.reader.net import Blocklist, Download, fetch
 
 MEMORY_LIMIT = 512 * 1024 * 1024
 CPU_SECONDS = 60
 MAX_JOB_LINE = 8192
 
 
-def read_link(url: str, download: Callable[[str], Download] = fetch) -> dict[str, Any]:
-    page = download(url)
+def read_link(url: str, download: Callable[[str], Download] | None = None) -> dict[str, Any]:
+    if download is None:
+        blocklist = Blocklist.from_env()
+        page = fetch(url, blocklist=blocklist)
+    else:
+        page = download(url)
     extracted = extract(page.body, kind_of_type(page.content_type), page.charset)
     return {
         "ok": True,

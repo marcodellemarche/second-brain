@@ -52,7 +52,9 @@ networks:
   reader-link:
     internal: true
   # The reader's own way out, shared with no other service. It is not the squid allowlist on purpose: any host on the internet is the point, and the LAN is kept out in the reader's code.
-  reader-net: {}
+  reader-net:
+    # IPv6 would give the reader the global addresses of the devices at home, which no private range covers.
+    enable_ipv6: false
 {% endif %}
 
 volumes:
@@ -267,6 +269,8 @@ services:
     init: true
     environment:
       READER_LISTEN: 0.0.0.0:8790
+      # The brain's own public addresses, refused like private ones.
+      READER_BLOCKED: "{{ reader_blocked }}"
     healthcheck:
       test: ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1',8790),3)"]
       interval: 60s

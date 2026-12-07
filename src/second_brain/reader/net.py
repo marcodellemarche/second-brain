@@ -3,19 +3,23 @@
 The reader has a way out to the internet and a LAN behind it, so the LAN is kept out here, in code:
 the host is resolved once, every address it resolves to must be public, and the connection goes to
 one of those addresses. A second lookup by an HTTP library could get another answer (DNS rebinding).
-Every redirect is a new URL and goes through the same checks.
+Every redirect is a new URL and goes through the same checks. Only ports 80 and 443 are opened,
+and the instance's own public addresses (`READER_BLOCKED`) are refused like private ones: behind
+them is the home router, and its port forwards lead back into the LAN.
 """
 
 from __future__ import annotations
 
 import http.client
 import ipaddress
+import os
+import re
 import socket
 import ssl
 import time
 import urllib.parse
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from second_brain.reader import MAX_BYTES, ReaderError
@@ -32,6 +36,11 @@ ACCEPT = (
 )
 _PRINTABLE = "".join(chr(code) for code in range(33, 127))
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_HOST_NAME = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+)
+BLOCKED_ENV = "READER_BLOCKED"
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 Resolve = Callable[[str, int], list[str]]
 Connect = Callable[[tuple[str, int], float], socket.socket]
@@ -52,6 +61,61 @@ class _Target:
     host: str
     port: int
     path: str
+
+
+@dataclass(frozen=True, slots=True)
+class Blocklist:
+    """Addresses refused on top of the non-public ones: networks, and names resolved at each fetch."""
+
+    networks: tuple[IPNetwork, ...] = ()
+    names: tuple[str, ...] = ()
+
+    @classmethod
+    def parse(cls, entries: Iterable[str]) -> Blocklist:
+        networks: list[IPNetwork] = []
+        names: list[str] = []
+        for raw in entries:
+            entry = raw.strip().lower().rstrip(".")
+            if not entry:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(entry, strict=False))
+            except ValueError:
+                if not _HOST_NAME.match(entry):
+                    raise ValueError(f"not an address, a network or a host name: {raw!r}") from None
+                names.append(entry)
+        return cls(tuple(networks), tuple(names))
+
+    @classmethod
+    def from_env(cls) -> Blocklist:
+        return cls.parse(os.environ.get(BLOCKED_ENV, "").split(","))
+
+    def resolved(self, resolve: Resolve) -> tuple[IPNetwork, ...]:
+        """The networks plus what the names point to now. A name that does not resolve stops the read."""
+        found = list(self.networks)
+        for name in self.names:
+            try:
+                addresses = resolve(name, 443)
+            except ReaderError:
+                addresses = []
+            if not addresses:
+                raise ReaderError(
+                    "unresolvable", f"the brain's own address {name} does not resolve, refusing to read"
+                )
+            found += [ipaddress.ip_network(address.split("%")[0]) for address in addresses]
+        return tuple(found)
+
+
+def _listed(address: str, networks: tuple[IPNetwork, ...]) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip]
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if embedded is None and ip in _NAT64:
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if embedded is not None:
+            candidates.append(embedded)
+    return any(candidate in network for candidate in candidates for network in networks)
 
 
 def blocked(address: str) -> bool:
@@ -101,6 +165,8 @@ def parse_url(url: str) -> _Target:
         raise ReaderError("bad_url", "the host or the port of the link is not valid") from None
     if not host:
         raise ReaderError("bad_url", "the link has no host")
+    if port not in DEFAULT_PORTS.values():
+        raise ReaderError("bad_url", f"only ports 80 and 443 are opened, not {port}")
     target = urllib.parse.urlunsplit(("", "", parts.path or "/", parts.query, ""))
     return _Target(scheme, host, port, urllib.parse.quote(target, safe=_PRINTABLE))
 
@@ -138,16 +204,21 @@ def fetch(
     timeout: float = FETCH_TIMEOUT,
     max_bytes: int = MAX_BYTES,
     clock: Callable[[], float] = time.monotonic,
+    blocklist: Blocklist | None = None,
 ) -> Download:
     """GET one URL with no cookie and no credential, following at most five checked redirects."""
     deadline = clock() + timeout
+    blocklist = blocklist or Blocklist()
+    own = blocklist.resolved(resolve)
     current = url
     for _hop in range(MAX_REDIRECTS + 1):
         target = parse_url(current)
+        if target.host.rstrip(".") in blocklist.names:
+            raise ReaderError("blocked_address", f"{target.host} is the brain's own address")
         addresses = resolve(target.host, target.port)
         if not addresses:
             raise ReaderError("unresolvable", f"{target.host} does not resolve")
-        refused = [address for address in addresses if blocked(address)]
+        refused = [address for address in addresses if blocked(address) or _listed(address, own)]
         if refused:
             raise ReaderError(
                 "blocked_address",

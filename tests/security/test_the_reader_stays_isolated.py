@@ -15,14 +15,14 @@ from typing import Any
 import pytest
 import yaml
 
-from second_brain.cli.answers import Answers
+from second_brain.cli.answers import Answers, ReaderAnswers
 from second_brain.cli.check import live_checks, static_checks
 from second_brain.cli.init import init
 
 SAMPLE = Path(__file__).parent.parent / "cli" / "answers.sample.yaml"
 
 
-def _instance(tmp_path: Path, reader: bool) -> Path:
+def _instance(tmp_path: Path, reader: bool | dict[str, Any]) -> Path:
     raw = yaml.safe_load(SAMPLE.read_text(encoding="utf-8"))
     raw["vault_dir"] = str(tmp_path / "vault")
     raw["media_dir"] = str(tmp_path / "media")
@@ -102,6 +102,8 @@ def test_no_reader_means_no_reader_anywhere(tmp_path: Path) -> None:
         (lambda data: data["services"]["hermes"]["networks"].append("reader-link"), "hermes"),
         (lambda data: data["networks"]["reader-link"].update(internal=False), "internal: true"),
         (lambda data: data["services"]["brain-tools"]["networks"].remove("reader-link"), "nobody"),
+        (lambda data: data["networks"]["reader-net"].pop("enable_ipv6"), "enable_ipv6: false"),
+        (lambda data: data["networks"]["reader-net"].update(enable_ipv6=True), "enable_ipv6: false"),
     ],
 )
 def test_sb_check_fails_a_reader_widened_by_hand(instance: Path, mutate, said: str) -> None:
@@ -159,3 +161,16 @@ def test_live_fails_when_brain_tools_cannot_reach_the_reader(instance: Path) -> 
 def test_live_is_skipped_without_a_reader(tmp_path: Path) -> None:
     status, _ = _live(_instance(tmp_path, reader=False), {})
     assert status == "skip"
+
+
+def test_the_brain_s_own_addresses_reach_the_reader(tmp_path: Path) -> None:
+    instance = _instance(tmp_path, {"blocked": ["203.0.113.7", "home.example.net"]})
+    reader = _compose(instance)["services"]["reader"]
+    assert reader["environment"]["READER_BLOCKED"] == "203.0.113.7,home.example.net"
+    assert _compose(instance)["networks"]["reader-net"]["enable_ipv6"] is False
+
+
+@pytest.mark.parametrize("entry", ["not a host!", "a,b"])
+def test_a_bad_own_address_is_refused_by_the_answers(tmp_path: Path, entry: str) -> None:
+    with pytest.raises(ValueError):
+        ReaderAnswers(blocked=[entry])

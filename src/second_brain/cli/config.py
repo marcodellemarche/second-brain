@@ -169,7 +169,7 @@ def tools_config(answers: Answers) -> ToolsConfig:
         archive=answers.archive_config,
         notify=answers.notify_config(DATA_IN_CONTAINER),
         reader=ReaderConfig(url=READER_URL, attachment_dirs=(ATTACHMENT_INBOX, answers.media_dir))
-        if tools.reader
+        if tools.reader is not None
         else None,
         remote=remote_config(answers),
         memory_export=memory_export_config(answers),
@@ -611,7 +611,8 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         # Chat attachments reach brain-tools through a volume of their own, only when a tool reads one.
         "has_attachments": takes_attachments(registry),
         # The reader container and its two networks, only when its tools are on.
-        "has_reader": answers.tools.reader,
+        "has_reader": answers.tools.reader is not None,
+        "reader_blocked": ",".join(answers.tools.reader.blocked) if answers.tools.reader is not None else "",
         # The skills this instance schedules by name, so the Hermes config gets a route for each.
         "scheduled_skills": sorted(answers.schedule.skills),
         "deliver_platform": answers.channel.lower(),

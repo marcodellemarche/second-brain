@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from second_brain.core.policy import PolicyConfig
 from second_brain.core.schema import SchemaError, load_schema
 from second_brain.core.types import Zone
+from second_brain.reader.net import Blocklist
 from second_brain.tools.archive import ATTACHMENT_INBOX, ArchiveConfig
 from second_brain.tools.config import _reject_secret_fields
 from second_brain.tools.links import LinkConfig
@@ -112,6 +113,24 @@ class NotifyAnswers(BaseModel):
 
     initiative_path: str | None = None
     default_daily: int = Field(default=6, ge=0)
+
+
+class ReaderAnswers(BaseModel):
+    """`tools.reader: true`, or a section with the brain's own public addresses to refuse."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The public IP, network or dynamic DNS name the home router answers on: a link there would
+    # reach the router and its port forwards, so the reader refuses it like a private address.
+    blocked: list[str] = Field(default_factory=list)
+
+    @field_validator("blocked")
+    @classmethod
+    def _entries(cls, value: list[str]) -> list[str]:
+        Blocklist.parse(value)
+        if any("," in entry for entry in value):
+            raise ValueError("one address, network or name per entry")
+        return [entry.strip() for entry in value if entry.strip()]
 
 
 class LinksAnswers(BaseModel):
@@ -252,13 +271,20 @@ class ToolsAnswers(BaseModel):
     calendar: CalendarAnswers | None = None
     weather: bool = False
     # read_link and read_document, and the reader container they call.
-    reader: bool = False
+    reader: ReaderAnswers | None = None
     links: LinksAnswers | None = None
     archive: ArchiveAnswers | None = None
     notify: NotifyAnswers | None = None
     # Entry point name to that instance package's settings. Free-form, but the same rule as the
     # tools config applies: a secret is a file, never a value in here.
     extensions: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    @field_validator("reader", mode="before")
+    @classmethod
+    def _reader_switch(cls, value: Any) -> Any:
+        if value is True:
+            return {}
+        return None if value is False else value
 
     @field_validator("extensions")
     @classmethod

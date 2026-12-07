@@ -50,6 +50,7 @@ BRAIN_TOOLS = "brain-tools"
 SIDECARS = "sidecars"
 READER = "reader"
 READER_LINK = "reader-link"
+READER_NET = "reader-net"
 # All the sidecars process may hold: it signs webhooks and reads nothing else that is secret.
 SIDECARS_SECRETS = frozenset({WEBHOOK_INGEST, WEBHOOK_SCHEDULE})
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")
@@ -628,7 +629,7 @@ def _compose_reader_check(ctx: _Instance) -> CheckResult:
         return _pass(name, "this brain has no reader")
     problems: list[str] = []
     networks = _networks(service)
-    others = sorted(set(networks) - {READER_LINK, "reader-net"})
+    others = sorted(set(networks) - {READER_LINK, READER_NET})
     if others:
         problems.append(
             f"it is on {', '.join(others)}, and it may only see {READER_LINK} and its own way out"
@@ -637,6 +638,9 @@ def _compose_reader_check(ctx: _Instance) -> CheckResult:
     link = declared.get(READER_LINK) if isinstance(declared, dict) else None
     if READER_LINK not in networks or not isinstance(link, dict) or link.get("internal") is not True:
         problems.append(f"it is not on {READER_LINK}, or {READER_LINK} is not `internal: true`")
+    way_out = declared.get(READER_NET) if isinstance(declared, dict) else None
+    if not isinstance(way_out, dict) or way_out.get("enable_ipv6") is not False:
+        problems.append(f"{READER_NET} does not say `enable_ipv6: false`")
     neighbours = sorted(
         other for other, item in services.items() if other != READER and READER_LINK in _networks(item)
     )

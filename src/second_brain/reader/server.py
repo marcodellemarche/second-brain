@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from second_brain.reader import MAX_BYTES, ReaderError
+from second_brain.reader.net import Blocklist
 
 log = logging.getLogger("reader")
 
@@ -181,6 +182,8 @@ class _Refused(Exception):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    # A typo in the list must stop the reader, not leave an address open.
+    Blocklist.from_env()
     host, _, port = os.environ.get(LISTEN_ENV, DEFAULT_LISTEN).rpartition(":")
     server = ReaderServer((host, int(port)))
     log.info("reader listening on %s:%s", host, port)

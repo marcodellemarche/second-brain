@@ -39,7 +39,20 @@ No shell. The `terminal` toolset is disabled, and brain_guard classifies `termin
 
 Per-route toolsets. Every webhook route declares its own toolsets in the read-only Hermes config, which is the only per-run tool restriction Hermes has and one the model cannot edit. Every route has `[file, skills, brain]` and no web, so a webhook run cannot send what it reads anywhere.
 
-The reader. Reading links and documents means parsing hostile content next to a way out to the internet, so that happens in a container that has nothing to take: no secret, no vault, no volume, no seat on the network Hermes and the gate share. Only brain-tools reaches it. It goes to the internet directly and not through the allowlist, which would be useless for arbitrary links, so the LAN is refused in its code: every address a link resolves to must be public, the connection goes to the checked address, and every redirect is checked again. `sb check` fails a compose file that gave it a secret, a volume or another network, or put anyone but brain-tools next to it.
+The reader. Reading links and documents means parsing hostile content next to a way out to the internet, so that happens in a container that has nothing to take: no secret, no vault, no volume, no seat on the network Hermes and the gate share. Only brain-tools reaches it. It goes to the internet directly and not through the allowlist, which would be useless for arbitrary links, so the LAN is refused in its code: every address a link resolves to must be public, the connection goes to the checked address, and every redirect is checked again. It opens only ports 80 and 443, after a redirect too, and `tools.reader.blocked` lists the brain's own public addresses (an IP, a network or a dynamic DNS name), refused like private ones: a link to the home's public address on a forwarded port would otherwise reach the router and what is behind it. `reader-net` has IPv6 off, because the global IPv6 addresses of the devices at home are in no private range. `sb check` fails a compose file that gave it a secret, a volume or another network, put anyone but brain-tools next to it, or left IPv6 on.
+
+The code is the barrier, and a bug in it is the whole exposure. The recommended second wall is on the host, outside anything the brain controls: drop what comes from the reader's network towards the LAN and towards the host itself. With the subnet from `docker network inspect <instance>_reader-net`, for example `172.31.251.0/24`, and a home LAN on `192.168.1.0/24`:
+
+```sh
+iptables -I DOCKER-USER -s 172.31.251.0/24 -d 192.168.0.0/16 -j DROP
+iptables -I DOCKER-USER -s 172.31.251.0/24 -d 10.0.0.0/8 -j DROP
+iptables -I DOCKER-USER -s 172.31.251.0/24 -d 172.16.0.0/12 -j DROP
+iptables -I DOCKER-USER -s 172.31.251.0/24 -d 100.64.0.0/10 -j DROP
+iptables -I DOCKER-USER -s 172.31.251.0/24 -d 169.254.0.0/16 -j DROP
+iptables -I INPUT -s 172.31.251.0/24 -j DROP
+```
+
+`DOCKER-USER` covers what is forwarded (the LAN, the router), `INPUT` covers the host's own addresses. Docker keeps `DOCKER-USER` across restarts but not the rules in it, so they belong in the host's firewall config. The product does not install them.
 
 Capability removal. There is no tool that sends mail or messages to third parties, and the disabled toolsets take out the shell, code execution, model-created cron, connectors, browser and the rest. A capability that does not exist cannot be misused.
 
