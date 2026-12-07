@@ -30,6 +30,10 @@ LISTEN_ENV = "READER_LISTEN"
 DEFAULT_LISTEN = "0.0.0.0:8790"
 JOB_TIMEOUT = 45.0
 MAX_JOBS = 2
+# Connections beyond these are closed at once, so a client that opens many cannot pile up threads.
+MAX_CONNECTIONS = 8
+# A client that stops sending in the middle of a request is dropped after this many seconds.
+SOCKET_TIMEOUT = 20.0
 MAX_FETCH_BODY = 8192
 MAX_NAME_CHARS = 255
 
@@ -65,34 +69,61 @@ class ReaderServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(
-        self, address: tuple[str, int], runner: Runner = run_in_process, jobs: int = MAX_JOBS
+        self,
+        address: tuple[str, int],
+        runner: Runner = run_in_process,
+        jobs: int = MAX_JOBS,
+        connections: int = MAX_CONNECTIONS,
     ) -> None:
         super().__init__(address, _Handler)
         self.runner = runner
         self.slots = threading.BoundedSemaphore(jobs)
+        self.connections = threading.BoundedSemaphore(connections)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
 
 
 class _Handler(BaseHTTPRequestHandler):
     server: ReaderServer
     protocol_version = "HTTP/1.1"
+    timeout = SOCKET_TIMEOUT
 
     def do_POST(self) -> None:  # noqa: N802 - the name http.server dispatches on
         parts = urllib.parse.urlsplit(self.path)
-        try:
-            if parts.path == "/fetch":
-                job, data = self._fetch_job(), b""
-            elif parts.path == "/extract":
-                job, data = self._extract_job(parts.query), self._body(MAX_BYTES)
-            else:
-                self._send(404, ReaderError("not_found", "only /fetch and /extract exist").as_dict())
-                return
-        except _Refused as refused:
-            self._send(refused.status, refused.error.as_dict())
+        if parts.path not in ("/fetch", "/extract"):
+            self._send(404, ReaderError("not_found", "only /fetch and /extract exist").as_dict())
             return
+        # The slot is taken before the body is read: a busy reader never buffers another 15 MB.
         if not self.server.slots.acquire(blocking=False):
             self._send(503, ReaderError("busy", "the reader is busy, try again in a minute").as_dict())
             return
         try:
+            try:
+                if parts.path == "/fetch":
+                    job, data = self._fetch_job(), b""
+                else:
+                    job = self._extract_job(parts.query)
+                    data = self._body(MAX_BYTES)
+            except _Refused as refused:
+                self._send(refused.status, refused.error.as_dict())
+                return
+            except TimeoutError:
+                self.close_connection = True
+                return
             result = self.server.runner(job, data)
         finally:
             self.server.slots.release()

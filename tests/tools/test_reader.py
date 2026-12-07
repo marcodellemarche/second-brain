@@ -324,3 +324,15 @@ def test_a_refused_read_writes_nothing(tmp_path: Path, vault: Vault) -> None:
     )
     assert result["code"] == "no_text"
     assert not (vault.root / "raw" / "web").exists()
+
+
+def test_copies_of_one_source_stop_at_five_a_day(tmp_path: Path, vault: Vault) -> None:
+    tools = _tools(tmp_path, FakeReader(), vault)
+    paths = [
+        tools["read_link"].handler(ReadLinkParams(url="https://example.com/a"), PROVENANCE).get("raw_path")
+        for _ in range(5)
+    ]
+    assert paths[-1] == "raw/web/2026/2026-12-07-t-5.md"
+    sixth = tools["read_link"].handler(ReadLinkParams(url="https://example.com/a"), PROVENANCE)
+    assert sixth["raw_code"] == "too_many_copies" and "raw_path" not in sixth
+    assert sixth["text"] == "body"

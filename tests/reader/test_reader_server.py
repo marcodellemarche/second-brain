@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import ast
 import json
+import socket
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
@@ -188,3 +190,73 @@ def test_the_reader_imports_only_the_standard_library_and_the_pdf_parser() -> No
                 assert name.split(".")[0] in allowed, f"{path.name} imports {name}"
                 if name.startswith("second_brain"):
                     assert name == "second_brain.reader" or name.startswith("second_brain.reader."), name
+
+
+def _raw(port: int, payload: bytes, wait: float = 5.0) -> bytes:
+    with socket.create_connection(("127.0.0.1", port), 5) as sock:
+        sock.sendall(payload)
+        sock.settimeout(wait)
+        chunks = []
+        try:
+            while chunk := sock.recv(65536):
+                chunks.append(chunk)
+        except (TimeoutError, ConnectionResetError):
+            pass
+        return b"".join(chunks)
+
+
+def _serve(**kwargs: Any) -> tuple[ReaderServer, Recorder]:
+    recorder = Recorder()
+    server = ReaderServer(("127.0.0.1", 0), runner=recorder, **kwargs)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, recorder
+
+
+def test_a_busy_reader_answers_before_reading_the_body() -> None:
+    server, recorder = _serve(jobs=1)
+    port = server.server_address[1]
+    recorder.release.clear()
+    first = threading.Thread(
+        target=_post, args=(f"http://127.0.0.1:{port}/extract?name=a.txt", b"x", "text/plain")
+    )
+    first.start()
+    while not recorder.jobs:
+        threading.Event().wait(0.01)
+    # A promised 15 MB that never comes: the answer must not wait for it.
+    answer = _raw(
+        port, b"POST /extract?name=b.txt HTTP/1.1\r\nHost: r\r\nContent-Length: 15000000\r\n\r\n", 3
+    )
+    recorder.release.set()
+    first.join()
+    server.shutdown()
+    server.server_close()
+    assert b" 503 " in answer.split(b"\r\n", 1)[0]
+
+
+def test_connections_past_the_cap_are_closed_at_once() -> None:
+    server, recorder = _serve(connections=1)
+    port = server.server_address[1]
+    idle = socket.create_connection(("127.0.0.1", port), 5)
+    try:
+        threading.Event().wait(0.2)
+        assert _raw(port, b"POST /fetch HTTP/1.1\r\nHost: r\r\nContent-Length: 2\r\n\r\n{}", 3) == b""
+    finally:
+        idle.close()
+        server.shutdown()
+        server.server_close()
+    assert recorder.jobs == []
+
+
+def test_a_client_that_stops_sending_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    from second_brain.reader import server as server_module
+
+    monkeypatch.setattr(server_module._Handler, "timeout", 0.3)
+    server, recorder = _serve()
+    port = server.server_address[1]
+    started = time.monotonic()
+    _raw(port, b"POST /extract?name=a.txt HTTP/1.1\r\nHost: r\r\nContent-Length: 100\r\n\r\nonly a bit", 5)
+    elapsed = time.monotonic() - started
+    server.shutdown()
+    server.server_close()
+    assert elapsed < 3
+    assert recorder.jobs == []

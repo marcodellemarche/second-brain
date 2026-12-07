@@ -50,7 +50,8 @@ _RESULT_KEYS = ("final_url", "content_type", "title", "text", "truncated")
 # What the model gets back: the whole text is in the raw note, this is what fits in its context.
 MAX_RETURNED_CHARS = 30_000
 MAX_SLUG_CHARS = 60
-MAX_SAME_NAME = 100
+# Copies of one source on one day: past this the model is reading the same thing in a loop.
+MAX_SAME_NAME = 5
 _NOT_SLUG = re.compile(r"[^a-z0-9]+")
 
 # url, body, content type, timeout -> status and response body
@@ -196,7 +197,7 @@ class RawCopy:
         return {**shown, "raw_path": path, "commit": commit}
 
     def _write_new(self, directory: str, stem: str, content: str, provenance: Provenance) -> tuple[str, str]:
-        for number in range(1, MAX_SAME_NAME):
+        for number in range(1, MAX_SAME_NAME + 1):
             path = f"{directory}/{stem}.md" if number == 1 else f"{directory}/{stem}-{number}.md"
             try:
                 self._vault.read(path)
@@ -204,7 +205,7 @@ class RawCopy:
                 if exc.code != "not_found":
                     raise
                 return path, self._vault.write(path, content, provenance)
-        raise VaultError("exists", f"no free name left for {stem}")
+        raise VaultError("too_many_copies", f"{stem} is already in raw {MAX_SAME_NAME} times today")
 
 
 def reader_tools(
