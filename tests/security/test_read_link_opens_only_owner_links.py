@@ -216,3 +216,10 @@ def test_after_a_document_only_the_owner_s_link_can_still_be_read(guard: plugin.
     assert guard.store.flags("s1") == (True, True)
     assert _call(guard, LINK) is None
     _blocked(_call(guard, "https://evil.example.net/?id=AB123"))
+
+
+def test_a_colleague_s_link_is_never_recorded_as_typed(guard: plugin.Guard) -> None:
+    guard.pre_llm_call(
+        session_id="s2", sender_id="colleague-1", platform="slack", user_message=f"read {LINK}"
+    )
+    assert not guard.store.knows_url("s2", LINK)

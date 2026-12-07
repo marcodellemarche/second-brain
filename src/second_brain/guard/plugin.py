@@ -275,11 +275,11 @@ class Guard:
         if parent_session_id:
             self.store.link_child(session_id, parent_session_id)
         # A forwarded body, a quoted reply and an attachment's text are somebody else's words, so
-        # a URL in them is not one the owner typed.
+        # a URL in them is not one the owner typed. Nor is a colleague's, or a webhook payload's.
         if isinstance(user_message, str) and not forwarded:
             own_words = _own_words(user_message)
             urls = _urls(own_words)
-            if urls:
+            if urls and self._is_owner(sender_id):
                 self.store.add_known_urls(session_id, urls)
             if sender_id and platform and own_words:
                 self.store.note_owner_message(sender_id, own_words)
@@ -536,6 +536,9 @@ class Guard:
         else:
             decision = Decision("ask", "reviewer escalated", outcome.reason if outcome.shown else "")
         return dataclasses.replace(verdict, decision=decision)
+
+    def _is_owner(self, sender: str) -> bool:
+        return bool(sender) and sender in (*self.config.admin_senders, *self.config.approvers)
 
     def _owner(self, session_id: str) -> str | None:
         """Whose messages the reviewer reads. A colleague's call keeps the normal policy.

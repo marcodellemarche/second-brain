@@ -126,12 +126,12 @@ def test_register_writes_heartbeat(monkeypatch: pytest.MonkeyPatch, config_path:
 def test_pre_llm_call_records_sender_and_known_urls(guard: plugin.Guard) -> None:
     guard.pre_llm_call(
         session_id="s1",
-        sender_id="user-1",
+        sender_id="admin-1",
         platform="telegram",
         user_message="look at https://example.com/a and https://example.com/b, thanks",
     )
     state = guard.store.get("s1")
-    assert state.sender == "user-1"
+    assert state.sender == "admin-1"
     assert state.platform == "telegram"
     assert state.known_urls == {"https://example.com/a", "https://example.com/b"}
     assert guard.store.knows_url("s1", "https://example.com/a")
@@ -310,7 +310,7 @@ def test_external_tool_allowed_with_only_one_flag(guard: plugin.Guard) -> None:
 
 
 def test_external_tool_allowed_for_a_url_the_user_typed(guard: plugin.Guard) -> None:
-    guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message="read https://example.com/a")
+    guard.pre_llm_call(session_id="s1", sender_id="admin-1", user_message="read https://example.com/a")
     guard.store.mark_untrusted("s1")
     guard.store.mark_private("s1")
     assert (
@@ -1116,7 +1116,14 @@ def test_urls_keep_balanced_parentheses_and_drop_closing_punctuation(text: str, 
 
 def test_a_typed_url_with_parentheses_is_literal_for_the_browser(guard: plugin.Guard) -> None:
     url = "https://en.wikipedia.org/wiki/Raft_(algorithm)"
-    guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message=f"read {url}.")
+    guard.pre_llm_call(session_id="s1", sender_id="admin-1", user_message=f"read {url}.")
     guard.store.mark_untrusted("s1")
     guard.store.mark_private("s1")
     assert guard.pre_tool_call(tool_name="browser_navigate", args={"url": url}, session_id="s1") is None
+
+
+def test_a_url_from_someone_who_is_not_the_owner_is_not_known(guard: plugin.Guard) -> None:
+    guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message="read https://example.com/a")
+    guard.pre_llm_call(session_id="s2", user_message="webhook payload https://example.com/b")
+    assert not guard.store.knows_url("s1", "https://example.com/a")
+    assert not guard.store.knows_url("s2", "https://example.com/b")

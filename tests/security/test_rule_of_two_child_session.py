@@ -67,7 +67,7 @@ def test_the_child_guard_object_carries_the_parent_integrity(guard: plugin.Guard
 
 def test_a_url_the_user_typed_is_still_literal_inside_the_child(guard: plugin.Guard) -> None:
     guard.pre_llm_call(
-        session_id="parent", sender_id="user-1", user_message="compare https://example.com/page"
+        session_id="parent", sender_id="admin-1", user_message="compare https://example.com/page"
     )
     guard.store.mark_untrusted("parent")
     guard.store.mark_private("parent")
