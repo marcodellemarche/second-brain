@@ -176,3 +176,10 @@ def test_documents_prefers_existing_item_folders_and_their_naming() -> None:
     assert "Prefer an existing item to a new one" in text
     assert "name the file like the `examples` already there" in text
     assert "`needs_item`" in text
+
+
+def test_open_questions_knows_how_to_apply_a_housekeeping_decision() -> None:
+    text = (SKILLS / "open-questions" / "SKILL.md").read_text(encoding="utf-8")
+    assert "## Housekeeping questions from the lint" in text
+    assert "`index: false`" in text
+    assert "`vault_delete` them one by one once the owner said yes" in text
