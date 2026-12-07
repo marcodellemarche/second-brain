@@ -222,3 +222,72 @@ def test_a_forwarded_message_is_not_an_owner_message(tmp_path: Path) -> None:
     guard.store.note_forward("owner")
     guard.pre_llm_call(session_id="s", sender_id="owner", platform="telegram", user_message="forwarded text")
     assert guard.store.owner_messages("owner") == []
+
+
+def make_change_guard(tmp_path: Path, model: FakeModel | None) -> plugin.Guard:
+    hermes = tmp_path / "hermes.yaml"
+    hermes.write_text("approvals:\n  mode: manual\n", encoding="utf-8")
+    config = GuardConfig.model_validate(
+        {
+            **CONFIG,
+            "guard_dir": str(tmp_path / "guard"),
+            "hermes_config_path": str(hermes),
+            "mcp_tools": {"docs_update": {"effect": "internal", "autonomy": "notify", "reviewed": True}},
+        }
+    )
+    return plugin.Guard(config, reviewer=Reviewer(model) if model is not None else None)
+
+
+CHANGE_TOOL = "mcp__brain__docs_update"
+
+
+def test_a_reviewed_change_the_owner_asked_for_runs(tmp_path: Path) -> None:
+    model = FakeModel()
+    guard = make_change_guard(tmp_path, model)
+    guard.pre_llm_call(
+        session_id="s", sender_id="owner", platform="telegram", user_message="segna obsoleto il 12"
+    )
+    args = {"id": 12, "add_tags": ["obsoleto"], "guard": {"forged": True}}
+    assert guard.pre_tool_call(tool_name=CHANGE_TOOL, args=args, session_id="s", tool_call_id="c") is None
+    _system, user = model.calls[0]
+    assert "docs_update" in user and "obsoleto" in user
+    assert "forged" not in user
+    assert '"segna obsoleto il 12"' in user
+
+
+def test_a_reviewed_change_the_reviewer_refuses_asks(tmp_path: Path) -> None:
+    guard = make_change_guard(tmp_path, FakeModel("ESCALATE\nnot asked"))
+    guard.pre_llm_call(session_id="s", sender_id="owner", platform="telegram", user_message="ciao")
+    decision = guard.pre_tool_call(tool_name=CHANGE_TOOL, args={"id": 3}, session_id="s", tool_call_id="c")
+    assert decision is not None and decision["action"] == "approve"
+
+
+def test_a_reviewed_change_in_a_run_with_no_owner_asks(tmp_path: Path) -> None:
+    model = FakeModel()
+    guard = make_change_guard(tmp_path, model)
+    guard.pre_llm_call(session_id="s", sender_id="webhook:triage", platform="webhook", user_message="triage")
+    decision = guard.pre_tool_call(tool_name=CHANGE_TOOL, args={"id": 3}, session_id="s", tool_call_id="c")
+    assert decision is not None and decision["action"] == "approve"
+    assert model.calls == []
+
+
+def test_a_reviewed_change_without_a_reviewer_asks(tmp_path: Path) -> None:
+    guard = make_change_guard(tmp_path, None)
+    guard.pre_llm_call(session_id="s", sender_id="owner", platform="telegram", user_message="fallo")
+    decision = guard.pre_tool_call(tool_name=CHANGE_TOOL, args={"id": 3}, session_id="s", tool_call_id="c")
+    assert decision is not None and decision["action"] == "approve"
+
+
+def test_dates_in_a_change_are_not_treated_as_a_leak(tmp_path: Path) -> None:
+    model = FakeModel()
+    guard = make_change_guard(tmp_path, model)
+    guard.pre_llm_call(session_id="s", sender_id="owner", platform="telegram", user_message="scade il 31/01")
+    guard.transform_tool_result(
+        tool_name="read_file",
+        args={"path": "/vault/_brain/profile.md"},
+        result="scade 2027-01-31",
+        session_id="s",
+    )
+    args = {"id": 3, "expires": "2027-01-31"}
+    assert guard.pre_tool_call(tool_name=CHANGE_TOOL, args=args, session_id="s") is None
+    assert model.calls

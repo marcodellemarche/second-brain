@@ -36,6 +36,8 @@ def _guard_class(spec: Any) -> dict[str, Any]:
         exported["approval"] = spec.approval
     if spec.takes_attachment:
         exported["attachment"] = True
+    if spec.reviewed:
+        exported["reviewed"] = True
     return exported
 
 

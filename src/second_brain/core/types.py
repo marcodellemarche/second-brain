@@ -124,3 +124,6 @@ class ToolSpec(BaseModel):
     # The tool reads a chat attachment by file name: brain_guard copies that file out of Hermes'
     # cache into the attachment volume before the call, and only then.
     takes_attachment: bool = False
+    # The call changes something the owner cares about and is decided by brain_guard's reviewer,
+    # which lets it run only when the owner's own messages ask for it.
+    reviewed: bool = False

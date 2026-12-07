@@ -22,6 +22,7 @@ class ToolClass:
     taints_private: bool = False
     approval: str = ""
     attachment: bool = False
+    reviewed: bool = False
 
 
 UNKNOWN = ToolClass(Effect.EXTERNAL, Autonomy.NEVER, True, True)

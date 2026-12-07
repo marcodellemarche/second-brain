@@ -39,6 +39,7 @@ class McpToolPolicy(BaseModel):
     taints_private: bool = False
     approval: str = ""
     attachment: bool = False
+    reviewed: bool = False
 
 
 class ReviewerConfig(BaseModel):
@@ -122,6 +123,7 @@ class GuardConfig(BaseModel):
                 tool.taints_private,
                 tool.approval,
                 tool.attachment,
+                tool.reviewed,
             )
             for name, tool in self.mcp_tools.items()
         }

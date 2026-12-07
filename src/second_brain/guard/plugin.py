@@ -493,14 +493,17 @@ class Guard:
         if candidate is None:
             return verdict
         kind, text = candidate
-        if self.reviewer is None:
+        # A reviewed tool never runs on its own: without a reviewer or an owner it asks.
+        if self.reviewer is None and kind != "change":
             return verdict
         owner = self._owner(session_id)
         untrusted, _private = self.store.flags(session_id)
-        if owner is None:
-            if kind != "memory":
+        if self.reviewer is None:
+            outcome = Review(False, "no reviewer configured")
+        elif owner is None:
+            if kind == "web_search":
                 return verdict
-            outcome = Review(False, "nobody's memory to write")
+            outcome = Review(False, "no owner behind this change")
         elif kind == "memory" and untrusted and _risky_memory(text):
             outcome = Review(False, "a long note or a link, after reading text written by others")
         else:
@@ -675,6 +678,9 @@ def _reviewable(tool_name: str, args: dict[str, Any], verdict: Verdict) -> tuple
         return "web_search", str(args.get("query", ""))
     if tool_name == MEMORY_TOOL and verdict.decision.action == "allow":
         return "memory", _memory_change(args)
+    if verdict.tool_class.reviewed and verdict.decision.action == "allow":
+        change = {key: value for key, value in args.items() if key != "guard"}
+        return "change", f"{_policy_name(tool_name)} {json.dumps(change, ensure_ascii=False, sort_keys=True)}"
     return None
 
 

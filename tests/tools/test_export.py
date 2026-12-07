@@ -240,3 +240,24 @@ def test_a_tool_that_takes_an_attachment_says_so_to_the_guard() -> None:
     assert _guard_class(spec)["attachment"] is True
     plain = spec.model_copy(update={"takes_attachment": False})
     assert "attachment" not in _guard_class(plain)
+
+
+def test_a_reviewed_tool_says_so_to_the_guard() -> None:
+    from pydantic import BaseModel
+
+    from second_brain.core.types import Autonomy, Effect, ToolSpec
+    from second_brain.tools.export import _guard_class
+
+    class Params(BaseModel):
+        id: int
+
+    spec = ToolSpec(
+        name="change_it",
+        description="x",
+        params=Params,
+        effect=Effect.INTERNAL,
+        autonomy=Autonomy.NOTIFY,
+        reviewed=True,
+    )
+    assert _guard_class(spec)["reviewed"] is True
+    assert "reviewed" not in _guard_class(spec.model_copy(update={"reviewed": False}))
