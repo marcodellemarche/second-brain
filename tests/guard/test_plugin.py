@@ -1016,7 +1016,8 @@ def _archive_guard(tmp_path: Path, hermes_config: Path, inbox: Path | None) -> p
 
 def _store(guard: plugin.Guard, tool: str = "mcp__brain__archive_store") -> dict[str, Any] | None:
     args = {"source": "doc_0a1b2c3d4e5f_Lease.pdf", "category_code": "11", "name": "Lease"}
-    guard.pre_llm_call(session_id="s1", sender_id="admin-1")
+    message = "[The user sent a document: saved at ~/.hermes/cache/documents/doc_0a1b2c3d4e5f_Lease.pdf]"
+    guard.pre_llm_call(session_id="s1", sender_id="admin-1", user_message=message)
     guard.pre_tool_call(tool_name=tool, args=args, session_id="s1", tool_call_id="c1")
     return guard.stamp_guard(tool_name=tool, args=args, session_id="s1", tool_call_id="c1")
 

@@ -36,6 +36,8 @@ class SessionState:
     untrusted_seen: bool = False
     private_seen: bool = False
     known_urls: set[str] = field(default_factory=set)
+    # File names of the attachments the owner sent in this session, as Hermes saved them.
+    attachments: set[str] = field(default_factory=set)
     steps: int = 0
     started: float = field(default_factory=time.monotonic)
     call_counts: dict[str, int] = field(default_factory=dict)
@@ -145,6 +147,14 @@ class SessionStore:
     def knows_url(self, sid: str, url: str) -> bool:
         with self._lock:
             return any(url in state.known_urls for state in self._chain(sid))
+
+    def add_attachments(self, sid: str, names: set[str]) -> None:
+        with self._lock:
+            self.get(sid).attachments.update(names)
+
+    def knows_attachment(self, sid: str, name: str) -> bool:
+        with self._lock:
+            return any(name in state.attachments for state in self._chain(sid))
 
     def record_call(self, sid: str, tool: str, args: dict[str, Any]) -> int:
         """Count this exact call in this session, including the one being recorded."""

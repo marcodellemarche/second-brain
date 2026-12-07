@@ -50,6 +50,8 @@ def staging_guard(tmp_path: Path, home: Path) -> plugin.Guard:
 
 def _store(guard: plugin.Guard, source: str) -> None:
     args = {"source": source, "category_code": "11", "name": "Lease"}
+    # The owner did send a file by that name: the copy must still stay inside the cache.
+    guard.store.add_attachments("s1", {source})
     guard.pre_llm_call(session_id="s1", sender_id="admin-1")
     guard.pre_tool_call(tool_name="mcp__brain__archive_store", args=args, session_id="s1", tool_call_id="c1")
     guard.stamp_guard(tool_name="mcp__brain__archive_store", args=args, session_id="s1", tool_call_id="c1")

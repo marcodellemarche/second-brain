@@ -168,6 +168,16 @@ MEMBER_MESSAGE = (
     "neither. Tell them to ask the owner or an approver, and answer what you can without it."
 )
 MEMBER_EFFECTS = frozenset({Effect.VISIBLE, Effect.EXTERNAL})
+ATTACHMENT_REASON = "an attachment the owner did not send here"
+ATTACHMENT_MESSAGE = (
+    "Blocked: this tool reads only a file the owner sent in this conversation, by the file name "
+    "Hermes gave for it. Ask the owner to send the file again."
+)
+ATTACHMENT_MEMBER_MESSAGE = (
+    "Blocked: only the owner or an approver can hand a file to this tool. Tell them to ask the owner."
+)
+# Where Hermes says it saved an attachment: `.../cache/documents/doc_..._Lease.pdf`.
+SAVED_ATTACHMENT_RE = re.compile(r"cache/[a-z]+/([^\n\"'`<>\[\]/\\]+)")
 OWNER_URLS_REASON = "a link the owner did not type"
 OWNER_URLS_MESSAGE = (
     "Blocked: this tool opens only a link the owner typed in this chat, exactly as typed. A link "
@@ -283,6 +293,11 @@ class Guard:
                 self.store.add_known_urls(session_id, urls)
             if sender_id and platform and own_words:
                 self.store.note_owner_message(sender_id, own_words)
+        # A forwarded file is still one the owner chose to send here, so it counts.
+        if isinstance(user_message, str) and self._is_owner(sender_id):
+            names = _saved_attachments(user_message)
+            if names:
+                self.store.add_attachments(session_id, names)
         state = self.store.get(session_id)
         self.audit.append(
             {
@@ -460,8 +475,9 @@ class Guard:
         tool_class = self.tool_classes.get(_policy_name(tool_name))
         takes_attachment = tool_class is not None and tool_class.attachment
         if takes_attachment and self.config.attachment_inbox and isinstance(args, dict):
-            source = str(args.get("source", ""))
-            stage_attachment(source, self.config.attachment_sources, self.config.attachment_inbox)
+            source = str(args.get("source", "")).strip()
+            if self.store.knows_attachment(session_id, source):
+                stage_attachment(source, self.config.attachment_sources, self.config.attachment_inbox)
         return {
             "action": "modify",
             "args": {"guard": self._guard_object(session_id, task_id, verdict)},
@@ -484,6 +500,10 @@ class Guard:
             decision, message = Decision("block", REMOTE_IMAGE_REASON), REMOTE_IMAGE_MESSAGE
         elif tool_class.user_urls_only and not self._owner_typed(args, session_id):
             decision, message = Decision("block", OWNER_URLS_REASON), OWNER_URLS_MESSAGE
+        elif tool_class.attachment and self._is_member(session_id):
+            decision, message = Decision("block", MEMBER_REASON), ATTACHMENT_MEMBER_MESSAGE
+        elif tool_class.attachment and not self._sent_here(args, session_id):
+            decision, message = Decision("block", ATTACHMENT_REASON), ATTACHMENT_MESSAGE
         else:
             decision = decide(
                 tool_class.effect,
@@ -620,6 +640,11 @@ class Guard:
         urls = _arg_urls(args)
         return bool(urls) and all(self.store.knows_url(session_id, url) for url in urls)
 
+    def _sent_here(self, args: dict[str, Any], session_id: str) -> bool:
+        """The `source` of an attachment tool is a file the owner sent in this chain."""
+        source = args.get("source")
+        return isinstance(source, str) and self.store.knows_attachment(session_id, source.strip())
+
     def _owner_typed(self, args: dict[str, Any], session_id: str) -> bool:
         """Every argument that holds a link is, whole, a link the owner typed in this chain.
 
@@ -754,6 +779,17 @@ def _own_words(message: str) -> str:
         cut = message.rfind(REPLY_END)
         return message[cut + len(REPLY_END) :] if cut >= 0 else ""
     return message
+
+
+def _saved_attachments(message: str) -> set[str]:
+    """The file names Hermes says it saved for this message. A name with spaces is kept whole and
+    also cut at its first space, because what follows the path on the line is not known."""
+    names: set[str] = set()
+    for match in SAVED_ATTACHMENT_RE.finditer(message):
+        whole = match.group(1).strip().rstrip(".,;:)")
+        first = whole.split()[0].rstrip(".,;:)") if whole.split() else ""
+        names.update(name for name in (whole, first) if name and name not in (".", ".."))
+    return names
 
 
 def _is_forwarded(raw: Any) -> bool:
