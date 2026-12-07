@@ -38,6 +38,8 @@ def _guard_class(spec: Any) -> dict[str, Any]:
         exported["attachment"] = True
     if spec.reviewed:
         exported["reviewed"] = True
+    if spec.user_urls_only:
+        exported["user_urls_only"] = True
     return exported
 
 

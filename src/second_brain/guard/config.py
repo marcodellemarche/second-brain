@@ -40,6 +40,7 @@ class McpToolPolicy(BaseModel):
     approval: str = ""
     attachment: bool = False
     reviewed: bool = False
+    user_urls_only: bool = False
 
 
 class ReviewerConfig(BaseModel):
@@ -124,6 +125,7 @@ class GuardConfig(BaseModel):
                 tool.approval,
                 tool.attachment,
                 tool.reviewed,
+                tool.user_urls_only,
             )
             for name, tool in self.mcp_tools.items()
         }

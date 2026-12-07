@@ -23,6 +23,7 @@ class ToolClass:
     approval: str = ""
     attachment: bool = False
     reviewed: bool = False
+    user_urls_only: bool = False
 
 
 UNKNOWN = ToolClass(Effect.EXTERNAL, Autonomy.NEVER, True, True)

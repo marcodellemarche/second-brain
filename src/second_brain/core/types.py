@@ -127,3 +127,6 @@ class ToolSpec(BaseModel):
     # The call changes something the owner cares about and is decided by brain_guard's reviewer,
     # which lets it run only when the owner's own messages ask for it.
     reviewed: bool = False
+    # Every URL in the call must be one the owner typed in this chat: brain_guard blocks anything
+    # else, a link read in a page or built by the model included, and never asks about it.
+    user_urls_only: bool = False
