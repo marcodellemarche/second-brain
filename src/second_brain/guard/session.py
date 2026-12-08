@@ -36,6 +36,8 @@ class SessionState:
     untrusted_seen: bool = False
     private_seen: bool = False
     known_urls: set[str] = field(default_factory=set)
+    # Links a web search returned in this session, exactly as the engine gave them.
+    found_urls: set[str] = field(default_factory=set)
     # File names of the attachments the owner sent in this session, as Hermes saved them.
     attachments: set[str] = field(default_factory=set)
     steps: int = 0
@@ -147,6 +149,14 @@ class SessionStore:
     def knows_url(self, sid: str, url: str) -> bool:
         with self._lock:
             return any(url in state.known_urls for state in self._chain(sid))
+
+    def add_found_urls(self, sid: str, urls: set[str]) -> None:
+        with self._lock:
+            self.get(sid).found_urls.update(urls)
+
+    def found_url(self, sid: str, url: str) -> bool:
+        with self._lock:
+            return any(url in state.found_urls for state in self._chain(sid))
 
     def add_attachments(self, sid: str, names: set[str]) -> None:
         with self._lock:

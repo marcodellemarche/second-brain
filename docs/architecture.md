@@ -90,7 +90,7 @@ The reader is there when `tools.reader` is on. It turns a link or a document int
 
 It holds no secret, mounts no volume, runs read-only with no capabilities, and sits on two networks of its own: `reader-link`, internal, shared with brain-tools alone, and `reader-net`, its own bridge to the internet. It does not go through the squid allowlist, because any host on the internet is the point. The LAN behind that bridge is kept out in code: the reader resolves the host itself, refuses the link when any address it resolves to is loopback, private, link-local, carrier-grade NAT, multicast, reserved or unspecified (IPv4 hidden in IPv6 included), and connects to the address it checked, so a second DNS answer cannot move the connection. A redirect is a new link with the same checks, five at most. Downloads stop at 15 MB and 30 seconds, carry no cookie and no credential, and the text stops at 200,000 characters with `truncated`.
 
-brain_guard runs `read_link` only for a link the owner typed in this chat, exactly as typed (`user_urls_only` on the spec): see the threat model.
+brain_guard runs `read_link` only for the owner (`user_urls_only` on the spec). Once the session read private data, the link must be one the owner typed in this chat or one a web search returned in it, exactly as given, and a search link goes through the reviewer: see the threat model.
 
 ### Terminal container
 

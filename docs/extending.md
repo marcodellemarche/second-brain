@@ -85,7 +85,7 @@ A missing section is an empty mapping, so a package with no options needs nothin
 - `credentials`: names of secrets, resolved from files at runtime. Never values in config.
 - `taints_untrusted`: the result carries words written by someone else, such as mail, web pages or invite descriptions.
 - `taints_private`: the result carries private data.
-- `user_urls_only`: every link in the call must be one the owner typed in this chat, whole. brain_guard blocks anything else and never asks, so a tool that downloads what it is given cannot be pointed at an address read in a page.
+- `user_urls_only`: the tool downloads the links it is given, so it runs only for the owner. Once the session read private data, every link in the call must be, whole, one the owner typed in this chat or one a web search returned in it; brain_guard blocks anything else and never asks, so the tool cannot be pointed at an address read in a page or built to carry data.
 
 Handlers fail closed. On bad input, raise. Do not catch an error and return a success.
 

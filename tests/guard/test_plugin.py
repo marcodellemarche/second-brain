@@ -326,14 +326,14 @@ def test_external_tool_allowed_for_a_url_the_user_typed(guard: plugin.Guard) -> 
     assert decision["action"] == "approve"
 
 
-def test_web_extract_is_blocked_with_a_message_that_points_to_the_search(guard: plugin.Guard) -> None:
+def test_web_extract_is_blocked_with_a_message_that_points_to_read_link(guard: plugin.Guard) -> None:
     guard.pre_llm_call(session_id="s1", sender_id="user-1", user_message="read https://example.com/a")
     decision = guard.pre_tool_call(
         tool_name="web_extract", args={"urls": ["https://example.com/a"]}, session_id="s1"
     )
     assert decision is not None
     assert decision["action"] == "block"
-    assert "web_search results" in decision["message"]
+    assert "call read_link with the link exactly as web_search returned it" in decision["message"]
 
 
 def test_visible_tool_asks_when_not_literal(guard: plugin.Guard) -> None:

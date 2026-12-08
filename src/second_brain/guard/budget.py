@@ -58,9 +58,8 @@ def check_budget(
         return _stop(
             "max_empty_searches",
             f"The last {empty_searches} searches found nothing new or have not answered yet. Do not "
-            "run another search of this kind. If another source can have it (the code, a cluster, "
-            "a ticket), look there with its own tool; otherwise answer with what you have and say "
-            "where you looked.",
+            "run another search of this kind. If a page you already found can have it, read that "
+            "page; otherwise answer with what you have and say where you looked.",
         )
     return BudgetVerdict(ok=True, reason="", message_to_model="")
 

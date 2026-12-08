@@ -186,7 +186,7 @@ A field whose name is one of `token`, `access_token`, `refresh_token`, `client_s
 - `media_dir`: where media written by Hermes lives.
 - `admin_senders`: the sender ids that are the owner. `sb check` fails when this is not exactly the owner, or when the Hermes config allows anyone else.
 - `search_tools`: the tools counted as searches by the budget, default `web_search`, `search_files`, `session_search`.
-- `mcp_tools`: one entry per brain_tools tool, with `effect` (`read`, `internal`, `visible`, `external`), `autonomy` (`auto`, `notify`, `ask`, `never`) and the two taints `taints_untrusted` and `taints_private`, plus `attachment` for a tool that reads a chat attachment and `user_urls_only` for one that may only open a link the owner typed. The table is exported from the tools registry, not written by hand.
+- `mcp_tools`: one entry per brain_tools tool, with `effect` (`read`, `internal`, `visible`, `external`), `autonomy` (`auto`, `notify`, `ask`, `never`) and the two taints `taints_untrusted` and `taints_private`, plus `attachment` for a tool that reads a chat attachment and `user_urls_only` for one that downloads the links it is given (only the owner's or a search's, once the session read private data). The table is exported from the tools registry, not written by hand.
 - `policy`: per-tool autonomy overrides and the run budget, rendered from the `policy` section of the answers file. `sb init` refuses a tool name the registry does not have.
 
 The `policy` section of the answers file looks like this:
