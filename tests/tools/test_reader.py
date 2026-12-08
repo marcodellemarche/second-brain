@@ -134,6 +134,30 @@ def test_a_text_with_a_secret_is_returned_without_a_raw_note(tmp_path: Path, vau
     assert not (vault.root / "raw" / "web").exists()
 
 
+OFFER_ID = "SJprtG6tSDcVbgCbCIecZ3cxXqm9d5U1q830qVWdNG71NZ1PDF0Ik4iF0EqkXXTh2Fcea8XQ"
+
+
+def test_opaque_tokens_of_a_web_page_are_cut_from_its_copy(tmp_path: Path, vault: Vault) -> None:
+    page = f'price 48 EUR {{"offerListingId":"{OFFER_ID}"}} reviews'
+    fake = FakeReader(answer={"ok": True, "title": "Shop", "text": page, "truncated": False})
+    result = _tools(tmp_path, fake, vault)["read_link"].handler(
+        ReadLinkParams(url="https://example.com/a"), PROVENANCE
+    )
+    copy = vault.read(result["raw_path"])[0]
+    assert OFFER_ID not in copy
+    assert "[REDACTED:high_entropy]" in copy and "price 48 EUR" in copy and "reviews" in copy
+    assert result["text"] == page
+
+
+def test_a_web_page_with_both_a_token_and_a_known_key_is_still_refused(tmp_path: Path, vault: Vault) -> None:
+    page = f"{OFFER_ID} and AKIAABCDEFGHIJKLMNOP"
+    fake = FakeReader(answer={"ok": True, "title": "Leak", "text": page, "truncated": False})
+    result = _tools(tmp_path, fake, vault)["read_link"].handler(
+        ReadLinkParams(url="https://example.com/a"), PROVENANCE
+    )
+    assert result["raw_code"] == "secret_detected"
+
+
 def test_a_vault_without_a_schema_keeps_no_copy(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q", str(tmp_path / "bare")], check=True, capture_output=True)
     result = _tools(tmp_path, FakeReader(), Vault(VaultConfig(root=tmp_path / "bare")))["read_link"].handler(

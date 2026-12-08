@@ -41,9 +41,11 @@ from second_brain.core.schema import SchemaError, VaultSchema, load_schema
 from second_brain.core.types import Autonomy, Effect, ToolSpec, Zone
 from second_brain.tools.http import error
 from second_brain.tools.registry import Tool
+from second_brain.tools.secrets import redact
 from second_brain.tools.vault import Provenance, Vault, VaultError
 
 READER_URL = "http://reader:8790"
+ENTROPY_ONLY = frozenset({"high_entropy"})
 MAX_FILE_BYTES = 15 * 1024 * 1024
 # The reader stops a job at 45 seconds, so this only covers a reader that does not answer at all.
 TIMEOUT = 60.0
@@ -216,7 +218,10 @@ class RawCopy:
             }
         today = self._today()
         stem = f"{today.isoformat()}-{slug(name) or folder}"
-        content = render_source(str(result.get("title", "")), text, sources, today.isoformat())
+        # A web page is full of opaque public tokens (offer ids, tracking values) that read as
+        # keys. They are cut from the copy; a secret of a known shape still refuses it.
+        kept = redact(text, ENTROPY_ONLY) if folder == "web" else text
+        content = render_source(str(result.get("title", "")), kept, sources, today.isoformat())
         try:
             path, commit = self._write_new(f"{raw}/{folder}/{today.year}", stem, content, provenance)
         except VaultError as exc:

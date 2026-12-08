@@ -132,6 +132,13 @@ def test_finding_is_frozen() -> None:
         finding.rule = "other"  # type: ignore[misc]
 
 
+def test_redact_can_keep_to_some_rules() -> None:
+    text = f"token {_entropy()} key AKIAABCDEFGHIJKLMNOP"
+    redacted = redact(text, frozenset({"high_entropy"}))
+    assert "[REDACTED:high_entropy]" in redacted
+    assert "AKIAABCDEFGHIJKLMNOP" in redacted
+
+
 def test_redact_removes_every_finding() -> None:
     text = f"aws {_aws()} and gh {_github()} and password = {'hunter2hunter2'}\n"
 

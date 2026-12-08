@@ -242,11 +242,13 @@ def scan(text: str) -> list[Finding]:
     return findings
 
 
-def redact(text: str) -> str:
-    """Replace every match with a [REDACTED:<rule>] marker."""
+def redact(text: str, rules: frozenset[str] | None = None) -> str:
+    """Replace every match, or only those of `rules`, with a [REDACTED:<rule>] marker."""
     parts: list[str] = []
     cursor = 0
     for match in _matches(text):
+        if rules is not None and match.rule not in rules:
+            continue
         parts.append(text[cursor : match.start])
         parts.append(f"[REDACTED:{match.rule}]")
         cursor = match.end
