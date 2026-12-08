@@ -270,6 +270,9 @@ class ToolsAnswers(BaseModel):
 
     calendar: CalendarAnswers | None = None
     weather: bool = False
+    # The Brave Search API as a SearXNG engine, with the key in `secrets/brave_search_key`. Unlike
+    # the scraped engines it does not get blocked after a burst of searches.
+    brave_search: bool = False
     # read_link and read_document, and the reader container they call.
     reader: ReaderAnswers | None = None
     links: LinksAnswers | None = None

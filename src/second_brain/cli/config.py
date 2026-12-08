@@ -12,6 +12,7 @@ Paths in these files are the container's, never the host's: the vault is `/vault
 from __future__ import annotations
 
 import ipaddress
+import json
 import subprocess
 import tempfile
 import urllib.parse
@@ -31,6 +32,7 @@ from second_brain.cli.answers import (
 from second_brain.cli.locales import render_locale
 from second_brain.cli.render import render_template
 from second_brain.cli.secrets import (
+    BRAVE_SEARCH_KEY,
     CALENDAR_TOKEN,
     SEARXNG_KEY,
     TOOLS_TOKEN,
@@ -88,13 +90,11 @@ SLACK_HOSTS: tuple[str, ...] = ("slack.com", "wss-primary.slack.com")
 # The engines the SearXNG settings enable: its container reaches the internet, so squid has to
 # allow them. A name missing here is a search that silently returns nothing.
 SEARXNG_UPSTREAM_HOSTS: tuple[str, ...] = (
-    "duckduckgo.com",
-    "html.duckduckgo.com",
-    "lite.duckduckgo.com",
-    "search.brave.com",
+    "www.bing.com",
+    "yandex.com",
     "wikipedia.org",
-    "api.qwant.com",
 )
+BRAVE_API_HOST = "api.search.brave.com"
 
 
 def vault_schema(language: str) -> VaultSchema:
@@ -542,6 +542,7 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
     sidecars = instance_sidecars(answers)
     hosts = egress_hosts(answers, registry, sidecars)
     egress = split_egress(hosts)
+    brave_key = generated.get(BRAVE_SEARCH_KEY, "") if answers.tools.brave_search else ""
     return {
         "instance_name": answers.instance_name,
         "vault_dir": str(answers.vault_dir),
@@ -626,8 +627,12 @@ def template_values(answers: Answers, registry: Registry, generated: Mapping[str
         "has_egress_ips": bool(egress[1]),
         "egress_ports": egress_ports(registry, sidecars),
         "egress_lan_rules": egress_lan_rules(answers, hosts),
-        "searxng_upstream_hosts": " ".join(SEARXNG_UPSTREAM_HOSTS),
+        "searxng_upstream_hosts": " ".join(
+            (*SEARXNG_UPSTREAM_HOSTS, BRAVE_API_HOST) if brave_key else SEARXNG_UPSTREAM_HOSTS
+        ),
         "searxng_secret_key": generated[SEARXNG_KEY],
+        # A JSON string is a valid YAML scalar, whatever the key holds.
+        "brave_api_key": json.dumps(brave_key) if brave_key else "",
     }
 
 

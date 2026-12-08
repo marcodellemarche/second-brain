@@ -40,6 +40,7 @@ TERMINAL_HOST_PUBKEY = "terminal_host_key.pub"
 # Names of the values that come from a service.
 MODEL_API_KEY = "model_api_key"
 CALENDAR_TOKEN = "calendar_token"
+BRAVE_SEARCH_KEY = "brave_search_key"
 # The token that pushes the vault into the remote repo: only brain-tools reads it.
 VAULT_REMOTE_TOKEN = "vault_remote_token"
 
@@ -62,6 +63,11 @@ EXTERNAL: tuple[tuple[str, str], ...] = (
         "The Google credential for the calendars: the service-account JSON key when the calendar "
         "section says `service_account: true`, otherwise an OAuth access token, which expires "
         "after an hour and has to be replaced by hand.",
+    ),
+    (
+        BRAVE_SEARCH_KEY,
+        "The Brave Search API key, when `tools.brave_search` is on. It is written into the SearXNG "
+        "settings; empty, SearXNG uses the other engines only.",
     ),
     (
         VAULT_REMOTE_TOKEN,
@@ -112,6 +118,7 @@ def plan(
     channel: str,
     calendar: bool,
     vault_remote: bool = False,
+    brave_search: bool = False,
     instance_credentials: Mapping[str, str] | None = None,
 ) -> SecretsPlan:
     """Every secret this instance needs. A Slack brain has no Telegram token and the other way round.
@@ -130,6 +137,8 @@ def plan(
         external.append(CALENDAR_TOKEN)
     if vault_remote:
         external.append(VAULT_REMOTE_TOKEN)
+    if brave_search:
+        external.append(BRAVE_SEARCH_KEY)
     instance_tools = dict(instance_credentials or {})
     # One file per name: two instance tools sharing a service share its key, a name that is
     # already a secret of this brain is that same file, and a generated one is already there.

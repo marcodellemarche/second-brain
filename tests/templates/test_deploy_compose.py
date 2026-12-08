@@ -44,6 +44,7 @@ VALUES: dict[str, Any] = {
     "egress_ports": [],
     "searxng_upstream_hosts": "duckduckgo.com wikipedia.org",
     "searxng_secret_key": "sample-secret-key-not-a-real-one",
+    "brave_api_key": "",
     "brain_tools_extra_volumes": ["/srv/brain/archive:/srv/brain/archive"],
     "optional_secrets": ["calendar_token"],
     "instance_secrets": [],
@@ -371,7 +372,8 @@ def test_searxng_is_private_and_speaks_json() -> None:
     assert settings["server"]["secret_key"] == VALUES["searxng_secret_key"]
     assert "json" in settings["search"]["formats"]
     engines = {engine["name"] for engine in settings["engines"]}
-    assert {"duckduckgo", "wikipedia"} <= engines
+    assert engines == {"bing", "yandex", "wikipedia"}
+    assert set(settings["use_default_settings"]["engines"]["keep_only"]) == engines
 
 
 SIDECAR_CONFIG = "./config/sidecars.yaml:/etc/second-brain/sidecars.yaml:ro"

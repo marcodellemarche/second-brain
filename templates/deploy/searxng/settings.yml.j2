@@ -1,6 +1,9 @@
 # A private SearXNG: Hermes' `web_search` calls it over the internal network, it calls its engines
 # over the internet, and nothing is exposed. No public instance, no limiter, no metrics endpoint.
-use_default_settings: true
+use_default_settings:
+  engines:
+    # Only the engines below: the defaults would add dozens, each one more upstream to fail.
+    keep_only: [bing, yandex, wikipedia{% if brave_api_key %}, braveapi{% endif %}]
 
 general:
   instance_name: "{{ instance_name }} search"
@@ -27,21 +30,27 @@ search:
     - json
 
 # A few general engines, no media ones: a search result is text and a link, and every extra engine
-# is one more upstream host that has to be on the egress allowlist.
+# is one more upstream host that has to be on the egress allowlist. From a home address, a burst of
+# searches gets DuckDuckGo a CAPTCHA and Brave and Qwant suspended, so they are left out.
 engines:
-  - name: duckduckgo
-    engine: duckduckgo
+  - name: bing
+    engine: bing
     categories: [general]
     disabled: false
-  - name: brave
-    engine: brave
+  - name: yandex
+    engine: yandex
     categories: [general]
     disabled: false
   - name: wikipedia
     engine: wikipedia
     categories: [general]
     disabled: false
-  - name: qwant
-    engine: qwant
+{% if brave_api_key %}
+  - name: braveapi
+    engine: braveapi
     categories: [general]
+    api_key: {{ brave_api_key }}
+    # SearXNG ships it inactive, since it needs a key.
+    inactive: false
     disabled: false
+{% endif %}

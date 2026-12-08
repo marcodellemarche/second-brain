@@ -38,6 +38,7 @@ from second_brain.cli.config import (
     tools_config,
 )
 from second_brain.cli.secrets import (
+    BRAVE_SEARCH_KEY,
     CALENDAR_TOKEN,
     HERMES_ENV,
     MODEL_API_KEY,
@@ -52,6 +53,7 @@ from second_brain.cli.secrets import (
     WEBHOOK_SCHEDULE,
     SecretUnreadable,
     plan,
+    read_value,
     write_secrets,
 )
 
@@ -105,9 +107,13 @@ def init(answers: Answers, instance_dir: Path, *, force: bool = False) -> InitRe
                 channel=answers.channel,
                 calendar=answers.tools.calendar is not None,
                 vault_remote=answers.vault_remote is not None,
+                brave_search=answers.tools.brave_search,
                 instance_credentials=credentials,
             ),
         )
+        if answers.tools.brave_search:
+            # SearXNG takes the key in its settings only, so the rendered file needs the value.
+            generated = {**generated, BRAVE_SEARCH_KEY: read_value(instance / SECRETS_DIR / BRAVE_SEARCH_KEY)}
     except SecretUnreadable as exc:
         raise InitError(_unreadable_secret_message(exc.name, instance)) from exc
     result.created += [f"{SECRETS_DIR}/{name}" for name in secrets_created]

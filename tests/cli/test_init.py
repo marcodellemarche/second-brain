@@ -1663,3 +1663,49 @@ def test_an_auto_effort_reaches_the_hermes_config_as_the_dict_form(
 def test_an_unknown_effort_is_refused(tmp_path: Path, answers_file: Path) -> None:
     with pytest.raises(AnswersError):
         _answers_with(tmp_path, answers_file, model_reasoning_effort="always")
+
+
+def _with_brave(tmp_path: Path, answers_file: Path) -> Answers:
+    raw = yaml.safe_load(answers_file.read_text(encoding="utf-8"))
+    raw["tools"]["brave_search"] = True
+    path = tmp_path / "brave.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return Answers.from_yaml(path)
+
+
+def _engines(instance: Path) -> dict[str, dict[str, Any]]:
+    settings = yaml.safe_load((instance / "config" / "searxng" / "settings.yml").read_text(encoding="utf-8"))
+    return {engine["name"]: engine for engine in settings["engines"]}
+
+
+def test_without_brave_search_there_is_no_key_file_and_no_api_engine(instance: Path) -> None:
+    assert not (instance / "secrets" / "brave_search_key").exists()
+    assert "braveapi" not in _engines(instance)
+    assert "api.search.brave.com" not in (instance / "config" / "squid.conf").read_text(encoding="utf-8")
+
+
+def test_brave_search_with_an_empty_key_keeps_searxng_on_the_other_engines(
+    tmp_path: Path, answers_file: Path
+) -> None:
+    instance = tmp_path / "instance"
+    init(_with_brave(tmp_path, answers_file), instance)
+    assert (instance / "secrets" / "brave_search_key").read_text(encoding="utf-8") == ""
+    assert "`brave_search_key`" in (instance / "secrets" / "README.md").read_text(encoding="utf-8")
+    assert "braveapi" not in _engines(instance)
+
+
+def test_brave_search_with_a_key_turns_the_api_engine_on_and_opens_its_host(
+    tmp_path: Path, answers_file: Path
+) -> None:
+    answers = _with_brave(tmp_path, answers_file)
+    instance = tmp_path / "instance"
+    init(answers, instance)
+    (instance / "secrets" / "brave_search_key").write_text('fake-"key"\n', encoding="utf-8")
+    init(answers, instance, force=True)
+    engines = _engines(instance)
+    assert engines["braveapi"]["api_key"] == 'fake-"key"'
+    assert engines["braveapi"]["engine"] == "braveapi"
+    assert engines["braveapi"]["inactive"] is False
+    settings = yaml.safe_load((instance / "config" / "searxng" / "settings.yml").read_text(encoding="utf-8"))
+    assert "braveapi" in settings["use_default_settings"]["engines"]["keep_only"]
+    assert "api.search.brave.com" in (instance / "config" / "squid.conf").read_text(encoding="utf-8")

@@ -50,6 +50,7 @@ The `tools` section is a group per key. A group left out is not built at all, so
 | --- | --- | --- |
 | `tools.calendar` | off | `assistant_calendar_id` and `main_calendar_id`. The token is a secret file, not a value here. |
 | `tools.weather` | `false` | The weather tool and its host in the egress allowlist. |
+| `tools.brave_search` | `false` | The Brave Search API as a SearXNG engine, next to Bing, Yandex and Wikipedia. The key goes in `secrets/brave_search_key`; `sb init` writes it into the SearXNG settings and opens `api.search.brave.com`. With the file empty, SearXNG runs without it. |
 | `tools.reader` | `false` | `true` for `read_link` and `read_document`, the `reader` container and its two networks (build `Dockerfile.reader` too), or a section with `blocked`: the brain's own public addresses (IP, network or dynamic DNS name) the reader refuses like private ones. Set it to the home's public address. |
 | `tools.links` | off | `base_url` (https only), `vault_folder` and `archive_folder` inside the Nextcloud files. |
 | `tools.archive` | off | `discard_dir` (`_discard`) and `allowed_extensions` (`pdf`, `jpg`, `jpeg`, `png`, `heic`, `webp`). |
