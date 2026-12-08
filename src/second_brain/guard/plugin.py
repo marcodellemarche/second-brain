@@ -162,6 +162,15 @@ MAX_TAINTED_MEMORY_CHARS = 300
 REPLY_PREFIX = "[Replying to"
 REPLY_END = '"]\n\n'
 ATTACHMENT_MARKER = "[The user sent"
+# Hermes skips every approval prompt under yolo: `--yolo`, `hermes -z` and the per-session `/yolo`.
+# An approval nobody will be asked for is no approval, so the guard blocks instead.
+YOLO_ENV = "HERMES_YOLO_MODE"
+TRUTHY = frozenset({"1", "true", "yes", "on"})
+BYPASS_REASON = "approvals are bypassed"
+BYPASS_MESSAGE = (
+    "Blocked: this run skips human approvals, so a call that needs one cannot run. Answer with "
+    "what you have and say which step needed the owner's approval."
+)
 NO_VERDICT_MESSAGE = "brain_guard made no decision for this call, so it was not run. Try the call again."
 REMOTE_IMAGE_REASON = "remote image"
 REMOTE_IMAGE_MESSAGE = (
@@ -434,6 +443,10 @@ class Guard:
         )
         verdict = self.evaluate(tool_name, call_args, session_id, budget=budget)
         verdict = self.review(tool_name, call_args, session_id, verdict)
+        if verdict.decision.action == "ask" and approvals_bypassed():
+            verdict = dataclasses.replace(
+                verdict, decision=Decision("block", BYPASS_REASON), message=BYPASS_MESSAGE
+            )
         self.audit_decision(tool_name, call_args, session_id, tool_call_id, verdict)
         if tool_name in self.config.search_tools and verdict.decision.action != "block":
             self.store.start_search(session_id)
@@ -747,6 +760,25 @@ def register(ctx: Any) -> None:
     ctx.register_hook("pre_tool_call", guard.stamp_guard)
     ctx.register_hook("transform_llm_output", guard.transform_llm_output)
     log.info("brain_guard loaded")
+
+
+def approvals_bypassed() -> bool:
+    """True when Hermes would run an `approve` directive without asking anyone.
+
+    The per-session `/yolo` lives inside Hermes, so it is read from there. When that module is
+    missing there is no session toggle to read; when it is there and fails, nobody can tell, so
+    the answer is yes.
+    """
+    if os.environ.get(YOLO_ENV, "").strip().lower() in TRUTHY:
+        return True
+    try:
+        from tools.approval import is_current_session_yolo_enabled  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    try:
+        return bool(is_current_session_yolo_enabled())
+    except Exception:  # noqa: BLE001 - any failure means the toggle cannot be ruled out
+        return True
 
 
 def _reviewer(config: GuardConfig) -> Reviewer | None:
